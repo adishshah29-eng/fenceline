@@ -1,7 +1,7 @@
 # MAVLink guide
 
 How each command in `shared/API.md` becomes MAVLink messages through pymavlink.
-Function names were checked against pymavlink 2.4.50. Take off, `go_to_zone`, `hold_position` and `return_home` were flown in the simulator in task D4. **The other rows haven't been tested yet.**
+Function names were checked against pymavlink 2.4.50. All rows except **Speed** were flown in the simulator. We don't use Speed yet, so it hasn't been tested.
 
 ## The simulator
 
@@ -29,7 +29,7 @@ Without MAVProxy, only one program can use that port. Close other ground station
 | `hold_position` | Mode `BRAKE` first, for a quick stop. Go back to `GUIDED` before the next move |
 | `return_home` | Mode `RTL` |
 | `follow_target` | Send a new position target about twice a second as the target moves |
-| Face a point | `MAV_CMD_CONDITION_YAW` |
+| Face a point | The heading goes in the same `SET_POSITION_TARGET_LOCAL_NED` message, in radians |
 | Speed | `MAV_CMD_DO_CHANGE_SPEED` |
 
 ## Useful numbers

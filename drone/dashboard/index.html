@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Fenceline live view</title>
+    <title>Fenceline dashboard</title>
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
@@ -12,24 +12,54 @@
       <h1>Fenceline</h1>
       <span class="simulated">Simulated</span>
     </header>
-    <section id="status" aria-label="Drone status">
-      <p id="mode" aria-live="polite">Connecting</p>
-      <dl>
-        <dt>Place</dt><dd id="place">-</dd>
-        <dt>Height</dt><dd id="height">-</dd>
-        <dt>Speed</dt><dd id="speed">-</dd>
-        <dt>Battery</dt><dd id="battery">-</dd>
-      </dl>
-    </section>
-    <section id="call" aria-label="Phone call" hidden>
-      <p id="call-status">Phone call</p>
-      <ol id="lines" role="log" tabindex="0" aria-label="What was said"></ol>
-    </section>
+
+    <form id="trigger" novalidate hidden>
+      <h2>An alarm goes off. The drone calls you.</h2>
+      <p>You play the guard. Answer your phone, ask the drone what it sees and tell it what to do. You'll watch it fly here.</p>
+      <label for="phone">Your phone number</label>
+      <input id="phone" name="phone" type="tel" autocomplete="tel" placeholder="+1 202 555 0123" aria-describedby="phone-problem" />
+      <p class="problem" id="phone-problem" role="alert"></p>
+      <label for="access_code">Access code</label>
+      <input id="access_code" name="access_code" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="access_code-problem" />
+      <p class="problem" id="access_code-problem" role="alert"></p>
+      <fieldset>
+        <legend>What set off the alarm?</legend>
+        <label><input type="radio" name="scenario" value="cable_theft" checked /> People at the north fence</label>
+        <label><input type="radio" name="scenario" value="stray_dog" /> Something at the cable store</label>
+      </fieldset>
+      <label class="tick"><input id="consent" name="consent" type="checkbox" aria-describedby="consent-problem" />
+        <span>Call me on this number with a computer voice, and show what we both say on this page.</span></label>
+      <p class="problem" id="consent-problem" role="alert"></p>
+      <button>Trigger alarm</button>
+      <p class="problem" id="failure" role="alert"></p>
+    </form>
+
+    <main id="live" hidden>
+      <section id="status" aria-label="Drone status">
+        <p id="mode" aria-live="polite">Connecting</p>
+        <dl>
+          <dt>Place</dt><dd id="place">-</dd>
+          <dt>Height</dt><dd id="height">-</dd>
+          <dt>Speed</dt><dd id="speed">-</dd>
+          <dt>Battery</dt><dd id="battery">-</dd>
+        </dl>
+      </section>
+      <section id="camera" aria-label="Drone camera">
+        <p>Drone camera</p>
+        <div id="picture"><span id="no-picture">Starts after takeoff</span></div>
+      </section>
+      <section id="call" aria-label="Phone call" hidden>
+        <p id="call-status">Phone call</p>
+        <ol id="lines" role="log" tabindex="0" aria-label="What was said"></ol>
+      </section>
+      <nav aria-label="Camera">
+        <button id="overview" aria-pressed="true">Whole site</button>
+        <button id="follow" aria-pressed="false">Follow drone</button>
+        <a id="to-simulator" href="simulator.html" target="_blank">Open simulator</a>
+        <a id="again" href="./" hidden>New alarm</a>
+      </nav>
+    </main>
     <p id="notice" role="status" hidden></p>
-    <nav aria-label="Camera">
-      <button id="overview" aria-pressed="true">Whole site</button>
-      <button id="follow" aria-pressed="false">Follow drone</button>
-    </nav>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

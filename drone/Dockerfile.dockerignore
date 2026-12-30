@@ -1,0 +1,8 @@
+# Send only what the image needs. This also keeps .env out of it.
+*
+!drone/requirements.txt
+!drone/api
+!drone/sim
+!shared/zones.json
+**/__pycache__
+**/.env

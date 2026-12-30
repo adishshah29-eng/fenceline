@@ -25,7 +25,7 @@
   <div>
     <section><h2>Session</h2>
       <form id="start"><label>API key <input id="key" type="password" autocomplete="off" required></label>
-        <p style="margin:8px 0 0"><button>Trigger alarm</button><button type="button" id="end">End session</button> <a id="view" target="_blank" hidden>Open 3D view</a></p></form></section>
+        <p style="margin:8px 0 0"><select id="scenario" aria-label="Scene"><option value="cable_theft">Cable theft</option><option value="stray_dog">Stray dog</option></select> <button>Trigger alarm</button><button type="button" id="end">End session</button> <a id="view" target="_blank" hidden>Open 3D view</a></p></form></section>
     <section><h2>Go to</h2><div id="zones"></div></section>
     <section><h2>Move</h2>
       <button id="hold">Hold position</button><button id="home">Return home</button>
@@ -92,7 +92,7 @@ $('closer').onclick = send('adjust_distance', { direction: 'closer' })
 $('farther').onclick = send('adjust_distance', { direction: 'farther' })
 $('follow').onclick = send('follow_target', { target_id: 'truck_1' }, true)
 $('start').onsubmit = attempt(async () => {
-  const started = await api('POST', '', { scenario: 'cable_theft' })
+  const started = await api('POST', '', { scenario: $('scenario').value })
   useSession(started.session_id)
   // After the #, so the token isn't sent to the dashboard's server or written in its logs.
   $('view').href = `http://localhost:5173/#session=${started.session_id}&token=${started.view_token}`

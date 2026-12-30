@@ -48,7 +48,7 @@ Then open http://localhost:8001/test for a page with one button per command. It 
 
 **Play a pretend call** sends a short conversation to `/events`, as Sara's agent will, so you can see it on the 3D page. It doesn't move the drone.
 
-"Follow truck" is refused for now. It arrives with task D13.
+Choose a scene before you trigger the alarm: **Cable theft** (two people and a truck) or **Stray dog** (a false alarm). "Follow truck" works in the cable theft scene, and the drone never leaves the site.
 
 | File | What it does |
 |---|---|
@@ -79,17 +79,38 @@ Keep the API running, and in a second terminal in the `dashboard` folder run:
 npm run dev
 ```
 
-Trigger an alarm on the test page, then press **Open 3D view**. The link works only for that session.
+There are two pages:
+
+- **Dashboard**, http://localhost:5173: the alarm form, the drone's camera, its readings and the phone call.
+- **Simulator**, http://localhost:5173/simulator.html: only the 3D world. Open it with **Open simulator** on the dashboard, so it shows the same flight.
+
+You can also trigger an alarm on the test page and press **Open 3D view**. Each link works only for its own session.
+
+### Try the whole demo without a phone
+
+Keep the API and the dashboard running. In a third terminal in the `drone` folder run:
+
+```powershell
+.venv\Scripts\python -m scripts.pretend_agent
+```
+
+It stands in for Sara's voice agent and never calls anyone. On the dashboard, type any number in the form `+12025550123` and the access code `demo`.
 
 | File | What it does |
 |---|---|
 | `dashboard/src/stream.ts` | Listens to the live stream |
 | `dashboard/src/convert.ts` | Turns site positions into 3D positions |
 | `dashboard/src/site.ts` | Draws the solar farm from `shared/zones.json` |
-| `dashboard/src/drone.ts` | Draws and moves the drone |
-| `dashboard/src/actors.ts` | Draws the people and the truck |
+| `dashboard/src/world.ts` | The whole 3D world, used by both pages |
+| `dashboard/src/daylight.ts`, `ground.ts`, `plants.ts` | Sun and sky, the ground, trees and hills |
+| `dashboard/src/drone-model.ts` | The drone's shape, from Adish's drawing |
+| `dashboard/src/drone.ts` | Moves the drone and draws its trail |
+| `dashboard/src/camera.ts` | The picture from the drone's camera |
+| `dashboard/src/actors.ts` | Draws the people, the truck and the dog |
+| `dashboard/src/trigger.ts` | The alarm form |
 | `dashboard/src/call.ts` | Shows the phone call: its status and what was said |
-| `dashboard/src/main.ts` | Cameras, lights and the status panel |
+| `dashboard/src/main.ts` | The dashboard page |
+| `dashboard/src/simulator.ts` | The simulator page |
 
 ## Fly without the API
 
@@ -106,6 +127,6 @@ Visits all five zones and comes home. It starts and stops the simulator itself.
 .venv\Scripts\python -m pytest -m sitl -s
 ```
 
-The first uses a pretend drone. The second flies the real simulator and takes about two minutes. Close the API first, because both use the same simulator port.
+The first uses a pretend drone. The second flies the real simulator and takes several minutes. Close the API first, because both use the same simulator port. To keep the API open, set `FIRST_SIMULATOR` to `4` first.
 
 For the dashboard, in its folder: `npm test`, then `npm run build`, which also checks the types.

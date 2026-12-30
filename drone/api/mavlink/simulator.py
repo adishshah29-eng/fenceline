@@ -6,7 +6,7 @@ from pathlib import Path
 from api.settings import DRONE_DIR, setting
 
 PARAMS = DRONE_DIR / "sim" / "copter.parm"
-PORT = 5760
+FIRST_PORT = 5760
 STARTUP_SPEEDUP = 10  # GPS takes about 40 seconds to settle at normal speed
 
 
@@ -17,24 +17,26 @@ def port_in_use(port: int) -> bool:
 
 
 class Simulator:
-    """One simulated drone, listening on tcp:127.0.0.1:5760.
+    """One simulated drone. Number 0 listens on port 5760, number 1 on 5770, and so on.
 
     It starts up fast. DroneLink(speedup=...) sets the flying speed just before takeoff.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, number: int = 0) -> None:
+        port = FIRST_PORT + 10 * number  # ArduPilot's own numbering, from --instance
+        self.url = f"tcp:127.0.0.1:{port}"
         program = setting("ARDUCOPTER_PATH")
         if not program or not Path(program).is_file():
             raise RuntimeError("Set ARDUCOPTER_PATH in drone/.env to your ArduCopter simulator program")
-        if port_in_use(PORT):
-            raise RuntimeError(f"Port {PORT} is busy. Is another simulator already running?")
-        work = DRONE_DIR / ".sitl"
-        work.mkdir(exist_ok=True)
+        if port_in_use(port):
+            raise RuntimeError(f"Port {port} is busy. Is another simulator already running?")
+        work = DRONE_DIR / ".sitl" / str(number)  # each keeps its own memory and logs
+        work.mkdir(parents=True, exist_ok=True)
         self._log = open(work / "simulator.log", "wb")
         try:
             # --wipe forgets old settings, so every run starts the same way.
             self._process = subprocess.Popen(
-                [program, "--model", "+", "--wipe", "--speedup", str(STARTUP_SPEEDUP), "--defaults", str(PARAMS)],
+                [program, "--instance", str(number), "--model", "+", "--wipe", "--speedup", str(STARTUP_SPEEDUP), "--defaults", str(PARAMS)],
                 cwd=work, stdout=self._log, stderr=subprocess.STDOUT,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )

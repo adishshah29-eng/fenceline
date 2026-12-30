@@ -1,5 +1,6 @@
 """Real flights in the ArduPilot simulator, at four times speed. Run with: pytest -m sitl -s"""
 import math
+import os
 import threading
 import time
 from functools import partial
@@ -11,17 +12,23 @@ from api.main import create_app, open_simulated_drone
 from api.mavlink.link import DroneLink, Replaced
 from api.mavlink.simulator import Simulator
 from api.safety import check_target, distance_to_people
-from api.settings import load_site, setting
+from api.settings import load_site
 from api.world.scene import CableTheft
+from tests.test_world import PEOPLE
 from scripts.visit_zones import fly
 
 pytestmark = pytest.mark.sitl
+FIRST = int(os.environ.get("FIRST_SIMULATOR", "0"))  # so two test runs can go side by side
+
+
+def open_drone(speedup):
+    return lambda check_target, number: open_simulated_drone(check_target, FIRST + number, speedup)
 
 
 @pytest.fixture
 def link():
-    with Simulator():
-        link = DroneLink(setting("MAVLINK_URL", "tcp:127.0.0.1:5760"), partial(check_target, load_site()), speedup=4)
+    with Simulator(FIRST) as simulator:
+        link = DroneLink(simulator.url, partial(check_target, load_site()), speedup=4)
         link.start()
         yield link
         link.close()
@@ -63,7 +70,7 @@ def test_hold_stops_a_moving_drone_and_it_can_fly_on(link):
 
 
 def test_the_api_flies_the_simulator():
-    app = create_app("test-key", partial(open_simulated_drone, speedup=4))
+    app = create_app("test-key", open_drone(4))
     with TestClient(app, headers={"X-Fenceline-Key": "test-key"}) as http:
         url = "/v1/sessions/" + http.post("/v1/sessions", json={"scenario": "cable_theft"}).json()["session_id"]
 
@@ -92,7 +99,7 @@ def test_the_api_flies_the_simulator():
 
 def test_it_never_comes_closer_than_15_metres_to_people():
     """Watches the real path, not just the plan: every position on the live stream is measured."""
-    app = create_app("test-key", partial(open_simulated_drone, speedup=4))
+    app = create_app("test-key", open_drone(4))
     with TestClient(app, headers={"X-Fenceline-Key": "test-key"}) as http:
         started = http.post("/v1/sessions", json={"scenario": "cable_theft"}).json()
         url = "/v1/sessions/" + started["session_id"]
@@ -106,7 +113,7 @@ def test_it_never_comes_closer_than_15_metres_to_people():
                     message = socket.receive_json()
                     if message["type"] == "state":
                         position = message["data"]["position"]
-                        distances.append(distance_to_people(CableTheft.people, position["x"], position["y"]))
+                        distances.append(distance_to_people(PEOPLE, position["x"], position["y"]))
                         if moving and moving(message["data"]):
                             return
                     assert message["type"] != "command_failed" or message["data"]["code"] == "replaced", message
@@ -147,3 +154,57 @@ def test_it_never_comes_closer_than_15_metres_to_people():
             print(f"Hold at full speed {began:.0f} m away: stopped {distances[-1]:.1f} m away")
         print("Closest over the whole flight:", round(min(distances), 1), "m")
         assert min(distances) >= 15
+
+
+def test_two_real_drones_fly_at_once():
+    app = create_app("test-key", open_drone(4), max_sessions=2)
+    with TestClient(app, headers={"X-Fenceline-Key": "test-key"}) as http:
+        urls = ["/v1/sessions/" + http.post("/v1/sessions", json={"scenario": "cable_theft"}).json()["session_id"] for _ in range(2)]
+        for url, zone in zip(urls, ("main_gate", "cable_store")):
+            http.post(url + "/commands", json={"command_id": "go", "action": "go_to_zone", "params": {"zone": zone}, "source": "voice", "confirmed": False})
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            states = [http.get(url + "/state").json() for url in urls]
+            if all(s["mode"] == "holding" for s in states):
+                break
+            time.sleep(0.1)
+        assert [s["zone"] for s in states] == ["main_gate", "cable_store"]
+
+
+def test_it_follows_the_truck_to_the_fence_and_no_further(monkeypatch):
+    """At normal speed, because the truck doesn't speed up with the simulator."""
+    monkeypatch.setattr(CableTheft, "loads", 2)  # leaves after about a minute
+    app = create_app("test-key", open_drone(1))
+    with TestClient(app, headers={"X-Fenceline-Key": "test-key"}) as http:
+        started = http.post("/v1/sessions", json={"scenario": "cable_theft"}).json()
+        url = "/v1/sessions/" + started["session_id"]
+        path = []
+        with http.websocket_connect(f"{url}/stream?view_token={started['view_token']}") as socket:
+
+            def until(kind, seconds=100):
+                deadline = time.monotonic() + seconds
+                while time.monotonic() < deadline:
+                    message = socket.receive_json()
+                    if message["type"] == "state":
+                        path.append(message["data"])
+                    assert message["type"] != "command_failed", message
+                    if message["type"] == kind:
+                        return message["data"]
+                raise AssertionError(f"No {kind}")
+
+            until("arrived")
+            for i in range(2):  # from close by, the way around the people is the hardest
+                closer = {"command_id": f"c{i}", "action": "adjust_distance", "params": {"direction": "closer"}, "source": "voice", "confirmed": False}
+                assert http.post(url + "/commands", json=closer).status_code == 202
+                until("command_completed")
+            body = {"command_id": "f", "action": "follow_target", "params": {"target_id": "truck_1"}, "source": "voice", "confirmed": True}
+            assert http.post(url + "/commands", json=body).status_code == 202
+            assert until("warning")["code"] == "boundary_reached"
+            until("command_completed")
+            until("state")
+        places = [(s["position"]["x"], s["position"]["y"]) for s in path]
+        closest = min(distance_to_people(PEOPLE, x, y) for x, y in places)
+        east = max(x for x, _ in places)
+        print(f"Closest to people or their road: {closest:.1f} m. Furthest east: {east:.1f} m. Top speed: {max(s['speed'] for s in path)} m/s")
+        assert closest >= 15
+        assert 90 < east <= 100

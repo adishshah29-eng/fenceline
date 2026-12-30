@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Fenceline simulator</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="view"></div>
+    <header>
+      <h1>Fenceline simulator</h1>
+      <span class="simulated">Simulated</span>
+      <a id="to-dashboard" href="./">Dashboard</a>
+    </header>
+    <p id="mode" class="chip" aria-live="polite" hidden>Connecting</p>
+    <nav aria-label="Camera">
+      <button id="overview" aria-pressed="true">Whole site</button>
+      <button id="follow" aria-pressed="false">Follow drone</button>
+      <button id="from-drone" aria-pressed="false">Drone camera</button>
+    </nav>
+    <p id="notice" role="status" hidden></p>
+    <script type="module" src="/src/simulator.ts"></script>
+  </body>
+</html>

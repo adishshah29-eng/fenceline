@@ -11,7 +11,7 @@ from functools import partial
 from api.mavlink.link import DroneLink
 from api.mavlink.simulator import Simulator
 from api.safety import check_target
-from api.settings import load_site, setting
+from api.settings import load_site
 
 
 def fly(link: DroneLink, site: dict) -> dict[str, float]:
@@ -38,9 +38,8 @@ def main() -> None:
     args = parser.parse_args()
     started = time.monotonic()
     site = load_site()
-    with Simulator():
-        link = DroneLink(setting("MAVLINK_URL", "tcp:127.0.0.1:5760"), partial(check_target, site),
-                         speedup=args.speedup)
+    with Simulator() as simulator:
+        link = DroneLink(simulator.url, partial(check_target, site), speedup=args.speedup)
         link.start()
         try:
             fly(link, site)

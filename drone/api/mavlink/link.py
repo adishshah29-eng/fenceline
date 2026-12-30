@@ -67,7 +67,7 @@ def check_simulator_url(url: str) -> None:
     """Simulation only: allow a TCP address on this computer and nothing else."""
     parts = urlsplit(url if "//" in url else url.replace(":", "://", 1))
     if parts.scheme != "tcp" or parts.hostname not in LOCAL_HOSTS:
-        raise ValueError(f"MAVLINK_URL must be a local simulator such as tcp:127.0.0.1:5760, not {url!r}")
+        raise ValueError(f"The drone must be a local simulator, such as tcp:127.0.0.1:5760, not {url!r}")
 
 
 class DroneLink:
@@ -155,6 +155,12 @@ class DroneLink:
               timeout: float = 90, within: float = 1.5, heading: float | None = None) -> None:
         """Fly in a straight line and wait until the drone is there. `heading`: which way to face."""
         order = order or self.new_order()
+        self.head_for(east, north, up, order, heading)
+        self._wait(lambda t: math.dist((t.east, t.north, t.up), (east, north, up)) <= within,
+                   timeout, f"arrival at ({east:g}, {north:g})", order)
+
+    def head_for(self, east: float, north: float, up: float, order: int, heading: float | None = None) -> None:
+        """Set off without waiting. Sending a new place again and again is how the drone follows something."""
         self._check_target(east, north, up)
         if self.telemetry.landed is not False:
             raise DroneError("The drone must be in the air first")
@@ -164,8 +170,6 @@ class DroneLink:
             0, self._conn.target_system, self._conn.target_component,
             mav.MAV_FRAME_LOCAL_NED, POSITION_ONLY if heading is None else POSITION_AND_HEADING,
             *site_to_ned(east, north, up), 0, 0, 0, 0, 0, 0, math.radians(heading or 0), 0))
-        self._wait(lambda t: math.dist((t.east, t.north, t.up), (east, north, up)) <= within,
-                   timeout, f"arrival at ({east:g}, {north:g})", order)
 
     def hold(self, order: int | None = None) -> None:
         """Stop and hover now. Cancels whatever else was going on."""

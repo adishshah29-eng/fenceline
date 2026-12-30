@@ -26,7 +26,7 @@ agent (Sara) --HTTP--> drone API --pymavlink--> ArduPilot simulator
 
 ## Rules for flying code
 
-- Connect only to the simulator. Refuse to start if `MAVLINK_URL` isn't a local or container address.
+- Connect only to the simulator. `DroneLink` refuses any address that isn't on this computer.
 - Check boundary, altitude, distance and battery in `api/safety.py` before any MAVLink message goes out. Read limits from `shared/zones.json`.
 - `hold_position` jumps ahead of every other command.
 - One task reads MAVLink messages for each connection. Nothing else calls `recv_match`.

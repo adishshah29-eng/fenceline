@@ -43,14 +43,14 @@ You don't need Sara's code until 14 January. The test buttons in D5 stand in for
 
 ## 17 to 20 January: finish
 
-- [ ] **D13. Follow the truck**, inside the boundary only.
-- [ ] **D14. Private worlds.** One simulator for each session, with a fixed maximum. Answer `drone_unavailable` when full.
+- [x] **D13. Follow the truck**, inside the boundary only.
+- [x] **D14. Private worlds.** One simulator for each session, with a fixed maximum. Answer `drone_unavailable` when full.
   Done when: two sessions fly at once without affecting each other.
 - [ ] **D15. Trigger page.** Phone number, access code, consent box, clear error messages.
   Done when: a friend can use it without help.
 - [ ] **D16. Hosting.** Drone API, simulator and dashboard online and always on.
   Done when: it works from a phone on mobile data.
-- [ ] **D17. Second scene:** a stray dog, as the false alarm.
+- [x] **D17. Second scene:** a stray dog, as the false alarm.
 - [ ] **D18. Blender models** for the drone, truck and people, if there's time.
 
 ## 21 to 23 January: show it

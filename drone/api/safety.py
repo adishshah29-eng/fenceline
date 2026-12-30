@@ -50,21 +50,30 @@ def stop_at_boundary(site: dict, start: Point, end: Point) -> Point:
     return max(box["x_min"], min(box["x_max"], x)), max(box["y_min"], min(box["y_max"], y))
 
 
-def way_past_people(site: dict, people: People, middle: Point, start: Point, end: Point, closest: float) -> list[Point] | None:
+def way_past_people(site: dict, people: People, start: Point, end: Point, closest: float) -> list[Point] | None:
     """The places to fly to, in order, to reach `end`. None if there is no simple way.
 
-    If the straight line passes too close to people, it first backs away from the middle of the group.
+    If the straight line passes too close to people, it goes around by the shortest way with one corner.
     """
-    if stop_before_people(people, start, end, closest) == end:
+    def clear(a: Point, b: Point) -> bool:
+        return stop_before_people(people, a, b, closest) == b
+
+    if clear(start, end):
         return [end]
-    far = math.dist(middle, start) or 1
-    for back in range(5, 65, 5):
-        away = (start[0] + (start[0] - middle[0]) * back / far, start[1] + (start[1] - middle[1]) * back / far)
-        corner = stop_at_boundary(site, start, away)
-        if (stop_before_people(people, start, corner, closest) == corner
-                and stop_before_people(people, corner, end, closest) == end):
-            return [corner, end]
-    return None
+    corners = [stop_at_boundary(site, start, (start[0] + far * math.sin(math.radians(turn)), start[1] + far * math.cos(math.radians(turn))))
+               for turn in range(0, 360, 15) for far in range(4, 64, 4)]
+    corners.sort(key=lambda corner: math.dist(start, corner) + math.dist(corner, end))
+    return next(([corner, end] for corner in corners if clear(start, corner) and clear(corner, end)), None)
+
+
+def place_to_watch_from(site: dict, people: People, drone: Point, target: Point, distance: float, closest: float) -> Point | None:
+    """The spot nearest to the drone that is `distance` from the target, inside the site and clear of people."""
+    box = site["boundary"]
+    spots = [(target[0] + distance * math.sin(math.radians(a)), target[1] + distance * math.cos(math.radians(a)))
+             for a in range(0, 360, 5)]
+    allowed = [(x, y) for x, y in spots if box["x_min"] <= x <= box["x_max"] and box["y_min"] <= y <= box["y_max"]
+               and distance_to_people(people, x, y) >= closest]
+    return min(allowed, key=lambda spot: math.dist(spot, drone), default=None)
 
 
 def check_target(site: dict, east: float, north: float, up: float, people: People = ()) -> None:

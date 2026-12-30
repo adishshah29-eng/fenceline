@@ -4,9 +4,11 @@
 """
 import asyncio
 import json
+import logging
 import secrets
 import threading
 from contextlib import asynccontextmanager
+from functools import partial
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -22,6 +24,8 @@ from .mavlink.link import DroneLink
 from .mavlink.simulator import Simulator
 from .session import CheckTarget, OpenDrone, Session, now
 from .settings import load_site, setting
+
+log = logging.getLogger("fenceline.api")
 
 SESSION_SECONDS = 600
 STREAM_EVERY = 0.2  # seconds, so 5 updates a second
@@ -72,43 +76,55 @@ class CallStatus(BaseModel):
 CallEvent = Annotated[Transcript | CallStatus, Field(discriminator="type")]
 
 
-def open_simulated_drone(check_target: CheckTarget, speedup: int = 1):
-    link = DroneLink(setting("MAVLINK_URL", "tcp:127.0.0.1:5760"), check_target, speedup=speedup)
-    return link, Simulator().stop
+def open_simulated_drone(check_target: CheckTarget, number: int, speedup: int = 1):
+    simulator = Simulator(number)
+    return DroneLink(simulator.url, check_target, speedup=speedup), simulator.stop
 
 
 class Sessions:
-    """The running sessions. One at a time until D14 gives each its own simulator."""
+    """The running sessions. Each has its own simulator, and there is a fixed maximum."""
 
-    def __init__(self, site: dict, open_drone: OpenDrone, seconds: float) -> None:
+    def __init__(self, site: dict, open_drone: OpenDrone, seconds: float, maximum: int) -> None:
         self._site, self._open_drone, self._seconds = site, open_drone, seconds
-        self._lock = threading.Lock()
-        self._current: Session | None = None
+        self._lock = threading.Lock()  # guards the two below
+        self._running: dict[str, tuple[Session, int]] = {}  # session id: the session and its drone's number
+        self._free = set(range(maximum))
 
     def create(self, scenario: str) -> Session:
         with self._lock:
-            if self._current:
-                raise Refusal(503, "drone_unavailable", "The drone is busy with another call.")
-            try:
-                session = Session(scenario, self._site, self._open_drone)
-            except (RuntimeError, OSError) as error:
-                raise Refusal(503, "drone_unavailable", f"The drone can't start: {error}") from error
-            self._current = session
+            problem = "Every drone is busy with another call. Try again in a few minutes."
+            for number in sorted(self._free):
+                try:
+                    session = Session(scenario, self._site, partial(self._open_drone, number=number))
+                except (RuntimeError, OSError) as error:
+                    log.warning("Drone %s didn't start: %s", number, error)
+                    problem = f"The drone can't start. {error}"
+                    continue
+                self._free.discard(number)
+                self._running[session.id] = session, number
+                break
+            else:
+                raise Refusal(503, "drone_unavailable", problem)
         timer = threading.Timer(self._seconds, self._expire, [session.id])
         timer.daemon = True
         timer.start()
         return session
 
     def get(self, session_id: str) -> Session:
-        session = self._current
-        if session is None or session.id != session_id:
-            raise Refusal(404, "session_not_found", "That session doesn't exist or has ended.")
-        return session
+        try:
+            return self._running[session_id][0]
+        except KeyError:
+            raise Refusal(404, "session_not_found", "That session doesn't exist or has ended.") from None
 
     def close(self, session_id: str) -> None:
         with self._lock:
-            self.get(session_id).close()
-            self._current = None
+            session = self.get(session_id)
+            _, number = self._running.pop(session_id)
+        try:
+            session.close()  # takes a moment, so other sessions aren't kept waiting
+        finally:
+            with self._lock:
+                self._free.add(number)
 
     def _expire(self, session_id: str) -> None:
         try:
@@ -117,8 +133,8 @@ class Sessions:
             pass  # already closed
 
     def close_all(self) -> None:
-        if self._current:
-            self._expire(self._current.id)
+        for session_id in list(self._running):
+            self._expire(session_id)
 
 
 def same(given: str, secret: str) -> bool:
@@ -131,11 +147,11 @@ def error_answer(status: int, code: str, message: str) -> JSONResponse:
 
 
 def create_app(api_key: str, open_drone: OpenDrone = open_simulated_drone, site: dict | None = None,
-               session_seconds: float = SESSION_SECONDS) -> FastAPI:
+               session_seconds: float = SESSION_SECONDS, max_sessions: int = 1) -> FastAPI:
     if not api_key:
         raise RuntimeError("Set DRONE_API_KEY in drone/.env")
     site = site or load_site()
-    sessions = Sessions(site, open_drone, session_seconds)
+    sessions = Sessions(site, open_drone, session_seconds, max_sessions)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -238,4 +254,6 @@ def create_app(api_key: str, open_drone: OpenDrone = open_simulated_drone, site:
 
 
 if __name__ == "__main__":
-    uvicorn.run(create_app(setting("DRONE_API_KEY")), host="127.0.0.1", port=int(setting("DRONE_API_PORT", "8001")))
+    app = create_app(setting("DRONE_API_KEY"), max_sessions=int(setting("MAX_SESSIONS", "1")))
+    # Only this computer can reach it, unless the hosting settings say otherwise.
+    uvicorn.run(app, host=setting("DRONE_API_HOST", "127.0.0.1"), port=int(setting("DRONE_API_PORT", "8001")))

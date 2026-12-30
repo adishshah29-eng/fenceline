@@ -1,0 +1,7 @@
+{
+  "command_id": "cmd_004",
+  "action": "return_home",
+  "params": {},
+  "source": "voice",
+  "confirmed": false
+}

@@ -1,0 +1,7 @@
+{
+  "command_id": "cmd_003",
+  "action": "hold_position",
+  "params": {},
+  "source": "keypad",
+  "confirmed": false
+}

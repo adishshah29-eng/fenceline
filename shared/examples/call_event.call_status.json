@@ -1,0 +1,6 @@
+{
+  "type": "call_status",
+  "data": {
+    "status": "answered"
+  }
+}

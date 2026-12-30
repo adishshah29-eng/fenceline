@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "One live stream message",
+  "type": "object",
+  "properties": {
+    "type": {
+      "enum": [
+        "state",
+        "actors",
+        "arrived",
+        "command_completed",
+        "command_failed",
+        "warning",
+        "transcript",
+        "call_status",
+        "session_ended"
+      ]
+    },
+    "at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "data": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "type",
+    "at",
+    "data"
+  ]
+}

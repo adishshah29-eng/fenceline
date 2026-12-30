@@ -1,0 +1,9 @@
+{
+  "command_id": "cmd_002",
+  "action": "adjust_distance",
+  "params": {
+    "direction": "closer"
+  },
+  "source": "voice",
+  "confirmed": false
+}

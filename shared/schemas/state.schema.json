@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "GET /state answer",
+  "type": "object",
+  "properties": {
+    "session_id": {
+      "type": "string"
+    },
+    "mode": {
+      "enum": [
+        "starting",
+        "taking_off",
+        "flying",
+        "holding",
+        "following",
+        "returning",
+        "landed",
+        "error"
+      ]
+    },
+    "position": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "altitude": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "altitude"
+      ]
+    },
+    "heading": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 360
+    },
+    "speed": {
+      "type": "number",
+      "minimum": 0
+    },
+    "battery": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "zone": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "target_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "session_id",
+    "mode",
+    "position",
+    "heading",
+    "speed",
+    "battery",
+    "zone",
+    "target_id",
+    "updated_at"
+  ]
+}

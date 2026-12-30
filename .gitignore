@@ -1,0 +1,36 @@
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+
+# Node
+node_modules/
+dist/
+
+# Local data
+*.db
+*.sqlite3
+*.log
+recordings/
+
+# Simulator output
+eeprom.bin
+logs/
+terrain/
+*.tlog
+
+# Blender backups
+*.blend1
+*.blend2
+
+# Personal editor settings
+CLAUDE.local.md
+.claude/settings.local.json
+.DS_Store

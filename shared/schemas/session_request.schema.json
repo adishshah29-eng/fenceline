@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "POST /v1/sessions body",
+  "type": "object",
+  "properties": {
+    "scenario": {
+      "enum": [
+        "cable_theft",
+        "stray_dog",
+        "worker_down"
+      ]
+    }
+  },
+  "required": [
+    "scenario"
+  ]
+}

@@ -1,0 +1,28 @@
+{
+  "session_id": "ses_7f3a",
+  "source": "simulator",
+  "objects": [
+    {
+      "target_id": "person_1",
+      "type": "person",
+      "activity": "carrying cable",
+      "distance": 24.5,
+      "confidence": 0.93
+    },
+    {
+      "target_id": "person_2",
+      "type": "person",
+      "activity": "standing by the truck",
+      "distance": 29.0,
+      "confidence": 0.9
+    },
+    {
+      "target_id": "truck_1",
+      "type": "truck",
+      "activity": "parked",
+      "distance": 31.0,
+      "confidence": 0.97
+    }
+  ],
+  "updated_at": "2027-01-14T18:30:12Z"
+}

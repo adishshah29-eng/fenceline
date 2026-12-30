@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "POST /commands answer",
+  "type": "object",
+  "properties": {
+    "command_id": {
+      "type": "string"
+    },
+    "status": {
+      "const": "accepted"
+    }
+  },
+  "required": [
+    "command_id",
+    "status"
+  ]
+}

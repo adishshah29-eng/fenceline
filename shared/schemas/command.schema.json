@@ -1,0 +1,129 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "POST /v1/sessions/{session_id}/commands body",
+  "type": "object",
+  "properties": {
+    "command_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "action": {
+      "enum": [
+        "go_to_zone",
+        "adjust_distance",
+        "hold_position",
+        "return_home",
+        "follow_target"
+      ]
+    },
+    "params": {
+      "type": "object"
+    },
+    "source": {
+      "enum": [
+        "voice",
+        "keypad",
+        "system"
+      ]
+    },
+    "confirmed": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "command_id",
+    "action",
+    "params",
+    "source",
+    "confirmed"
+  ],
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "go_to_zone"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "then": {
+        "properties": {
+          "params": {
+            "type": "object",
+            "properties": {
+              "zone": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "zone"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "adjust_distance"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "then": {
+        "properties": {
+          "params": {
+            "type": "object",
+            "properties": {
+              "direction": {
+                "enum": [
+                  "closer",
+                  "farther"
+                ]
+              }
+            },
+            "required": [
+              "direction"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "follow_target"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "then": {
+        "properties": {
+          "params": {
+            "type": "object",
+            "properties": {
+              "target_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "target_id"
+            ]
+          },
+          "confirmed": {
+            "const": true
+          }
+        }
+      }
+    }
+  ]
+}

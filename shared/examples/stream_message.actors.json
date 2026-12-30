@@ -1,0 +1,24 @@
+{
+  "type": "actors",
+  "at": "2027-01-14T18:30:12Z",
+  "data": {
+    "actors": [
+      {
+        "target_id": "person_1",
+        "type": "person",
+        "x": 22.0,
+        "y": 66.0,
+        "heading": 90,
+        "activity": "carrying cable"
+      },
+      {
+        "target_id": "truck_1",
+        "type": "truck",
+        "x": 28.0,
+        "y": 68.0,
+        "heading": 270,
+        "activity": "parked"
+      }
+    ]
+  }
+}

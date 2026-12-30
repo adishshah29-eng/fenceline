@@ -1,0 +1,15 @@
+{
+  "session_id": "ses_7f3a",
+  "mode": "holding",
+  "position": {
+    "x": 18.2,
+    "y": 41.0,
+    "altitude": 25.0
+  },
+  "heading": 12,
+  "speed": 0.0,
+  "battery": 86,
+  "zone": "north_fence",
+  "target_id": null,
+  "updated_at": "2027-01-14T18:30:12Z"
+}

@@ -1,0 +1,19 @@
+{
+  "site_name": "Demo solar farm",
+  "units": "metres from the home pad: x is east, y is north",
+  "boundary": { "x_min": -100, "x_max": 100, "y_min": -75, "y_max": 75 },
+  "limits": {
+    "min_altitude": 15,
+    "max_altitude": 50,
+    "default_altitude": 25,
+    "min_distance_from_people": 15,
+    "return_home_battery": 20
+  },
+  "zones": {
+    "north_fence": { "spoken_name": "north fence", "x": 20, "y": 65 },
+    "main_gate": { "spoken_name": "main gate", "x": 0, "y": -65 },
+    "control_room": { "spoken_name": "control room", "x": -15, "y": -20 },
+    "cable_store": { "spoken_name": "cable store", "x": 70, "y": 30 },
+    "solar_block": { "spoken_name": "solar block", "x": -60, "y": 25 }
+  }
+}

@@ -1,0 +1,9 @@
+#!/bin/sh
+# Runs before every commit. Turn on once with: git config core.hooksPath .githooks
+root=$(git rev-parse --show-toplevel)
+
+# A merge brings in the other person's files, which is fine.
+[ -f "$(git rev-parse --git-path MERGE_HEAD)" ] && exit 0
+
+branch=$(git branch --show-current)
+git -c core.quotePath=false diff --cached --name-only --no-renames | sh "$root/scripts/check-ownership.sh" "$branch"

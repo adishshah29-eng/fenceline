@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "outside_boundary",
+    "message": "That position is outside the site."
+  }
+}

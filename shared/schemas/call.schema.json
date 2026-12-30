@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "POST /v1/calls answer",
+  "type": "object",
+  "properties": {
+    "call_id": {
+      "type": "string"
+    },
+    "session_id": {
+      "type": "string"
+    },
+    "view_token": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "call_id",
+    "session_id",
+    "view_token"
+  ]
+}

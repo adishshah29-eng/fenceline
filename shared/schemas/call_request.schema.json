@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "POST /v1/calls body",
+  "type": "object",
+  "properties": {
+    "phone": {
+      "type": "string",
+      "pattern": "^\\+[1-9][0-9]{6,14}$"
+    },
+    "access_code": {
+      "type": "string",
+      "minLength": 1
+    },
+    "consent": {
+      "const": true
+    },
+    "scenario": {
+      "enum": [
+        "cable_theft",
+        "stray_dog",
+        "worker_down"
+      ]
+    }
+  },
+  "required": [
+    "phone",
+    "access_code",
+    "consent",
+    "scenario"
+  ]
+}

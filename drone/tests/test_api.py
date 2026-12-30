@@ -412,6 +412,51 @@ def test_the_stream_shows_everyone_even_if_the_drone_cannot(world):
     assert set(actors[0]) == {"target_id", "type", "x", "y", "heading", "activity"}
 
 
+def post_event(world, kind, **data):
+    return world.http.post(world.url + "/events", json={"type": kind, "data": data})
+
+
+def test_the_stream_passes_on_the_call(world):
+    with watch(world) as socket:
+        stream = Stream(socket)
+        assert post_event(world, "call_status", status="answered").status_code == 202
+        assert post_event(world, "transcript", speaker="guard", text="Get closer.", mood="calm").status_code == 202
+        assert stream.next("call_status")["data"] == {"status": "answered"}
+        assert stream.next("transcript")["data"] == {"speaker": "guard", "text": "Get closer."}
+
+
+def test_a_late_viewer_gets_what_was_said_before_but_the_agent_does_not(world):
+    for text in ("One", "Two"):
+        post_event(world, "transcript", speaker="agent", text=text)
+    with watch(world) as socket:
+        stream = Stream(socket)
+        assert [stream.next("transcript")["data"]["text"] for _ in range(2)] == ["One", "Two"]
+        post_event(world, "transcript", speaker="guard", text="Three")
+        assert stream.next("transcript")["data"]["text"] == "Three"  # once, and in order
+    with world.http.websocket_connect(world.url + "/stream", headers=KEY) as socket:
+        post_event(world, "transcript", speaker="guard", text="Four")
+        assert Stream(socket).next("transcript")["data"]["text"] == "Four"
+
+
+@pytest.mark.parametrize("body", [
+    {"type": "transcript", "data": {"speaker": "robot", "text": "Hi"}},
+    {"type": "transcript", "data": {"speaker": "guard"}},
+    {"type": "call_status", "data": {"status": "busy"}},
+    {"type": "state", "data": {}},
+    {"data": {}},
+])
+def test_badly_formed_events(world, body):
+    answer = world.http.post(world.url + "/events", json=body)
+    assert (answer.status_code, check(answer.json(), "error")["error"]["code"]) == (422, "invalid_command")
+
+
+def test_events_need_the_key_and_a_running_session(world):
+    body = {"type": "call_status", "data": {"status": "ended"}}
+    token = world.session["view_token"]  # a viewer may only watch
+    assert TestClient(world.app).post(f"{world.url}/events?view_token={token}", json=body).status_code == 401
+    assert world.http.post("/v1/sessions/ses_other/events", json=body).status_code == 404
+
+
 def test_the_agent_can_watch_with_its_key(world):
     with world.http.websocket_connect(world.url + "/stream", headers=KEY) as socket:
         Stream(socket).next("state")

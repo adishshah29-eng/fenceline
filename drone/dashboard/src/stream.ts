@@ -16,17 +16,21 @@ export interface Actor {
   heading: number
   activity: string
 }
+export interface Line { speaker: 'agent' | 'guard'; text: string }
+export type CallStatus = 'ringing' | 'answered' | 'ended' | 'failed' | 'no_answer'
 export type Message =
   | { type: 'state'; data: State }
   | { type: 'actors'; data: { actors: Actor[] } }
   | { type: 'warning'; data: { code: string; message: string } }
+  | { type: 'transcript'; data: Line }
+  | { type: 'call_status'; data: { status: CallStatus } }
   | { type: 'session_ended'; data: object }
 
 const API = import.meta.env.VITE_DRONE_API_URL || 'http://localhost:8001'
 const RETRY_AFTER = 1500 // milliseconds
 
-/** `onProblem` gets a sentence to show, or null once everything is fine again. */
-export function watch(session: string, token: string, onMessage: (m: Message) => void, onProblem: (text: string | null) => void): void {
+/** `onProblem` gets a sentence to show, or null once everything is fine again. `onOpen` runs on every connection. */
+export function watch(session: string, token: string, onOpen: () => void, onMessage: (m: Message) => void, onProblem: (text: string | null) => void): void {
   let everOpened = false
   let ended = false
 
@@ -36,6 +40,7 @@ export function watch(session: string, token: string, onMessage: (m: Message) =>
     socket.onopen = () => {
       everOpened = true
       onProblem(null)
+      onOpen()
     }
     socket.onmessage = (event) => {
       const message = JSON.parse(event.data) as Message

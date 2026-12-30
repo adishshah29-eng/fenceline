@@ -30,6 +30,7 @@
     <section><h2>Move</h2>
       <button id="hold">Hold position</button><button id="home">Return home</button>
       <button id="closer">Get closer</button><button id="farther">Move back</button><button id="follow">Follow truck</button></section>
+    <section><h2>Phone call</h2><button id="call">Play a pretend call</button></section>
     <section><h2>Answers</h2><pre id="log" aria-live="polite"></pre></section>
   </div>
   <div>
@@ -96,6 +97,23 @@ $('start').onsubmit = attempt(async () => {
   // After the #, so the token isn't sent to the dashboard's server or written in its logs.
   $('view').href = `http://localhost:5173/#session=${started.session_id}&token=${started.view_token}`
   log('Alarm triggered. The simulator needs a moment before takeoff.')
+})
+// Stands in for the voice agent: sends a short conversation to /events. It doesn't move the drone.
+const PRETEND_CALL = [['call_status', { status: 'ringing' }], ['call_status', { status: 'answered' }],
+  ['transcript', { speaker: 'agent', text: "Hello, this is Fenceline. There's an alarm at the north fence. The drone is on its way." }],
+  ['transcript', { speaker: 'guard', text: 'What can you see?' }],
+  ['transcript', { speaker: 'agent', text: "I can see two people and a truck. I can't tell what they're doing from here." }],
+  ['transcript', { speaker: 'guard', text: 'Get closer.' }],
+  ['transcript', { speaker: 'agent', text: 'Moving in.' }],
+  ['call_status', { status: 'ended' }]]
+$('call').onclick = attempt(async () => {
+  const on = session
+  for (const [type, data] of PRETEND_CALL) {
+    if (session !== on) return
+    await api('POST', `/${on}/events`, { type, data })
+    await new Promise((done) => setTimeout(done, 1500))
+  }
+  log('Pretend call finished')
 })
 $('end').onclick = attempt(async () => {
   await api('DELETE', `/${session}`)

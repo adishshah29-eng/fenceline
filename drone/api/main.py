@@ -8,7 +8,7 @@ import secrets
 import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 import uvicorn
 from fastapi import APIRouter, Depends, FastAPI, Header, Request, WebSocket, WebSocketDisconnect
@@ -48,6 +48,28 @@ class Command(BaseModel):
         if name == "direction" and self.params[name] not in ("closer", "farther"):
             raise ValueError("direction must be closer or farther")
         return self
+
+
+class Line(BaseModel):
+    speaker: Literal["agent", "guard"]
+    text: str = Field(max_length=2000)
+
+
+class Transcript(BaseModel):
+    type: Literal["transcript"]
+    data: Line
+
+
+class Status(BaseModel):
+    status: Literal["ringing", "answered", "ended", "failed", "no_answer"]
+
+
+class CallStatus(BaseModel):
+    type: Literal["call_status"]
+    data: Status
+
+
+CallEvent = Annotated[Transcript | CallStatus, Field(discriminator="type")]
 
 
 def open_simulated_drone(check_target: CheckTarget, speedup: int = 1):
@@ -150,6 +172,11 @@ def create_app(api_key: str, open_drone: OpenDrone = open_simulated_drone, site:
         sessions.get(session_id).execute(body.command_id, body.action, body.params, body.confirmed)
         return {"command_id": body.command_id, "status": "accepted"}
 
+    @v1.post("/sessions/{session_id}/events", status_code=202)
+    def event(session_id: str, body: CallEvent):
+        sessions.get(session_id).pass_on(body.type, body.data.model_dump())
+        return {}
+
     app.include_router(v1)
 
     # Not under v1's key check: a dashboard proves itself with its view_token instead.
@@ -160,12 +187,18 @@ def create_app(api_key: str, open_drone: OpenDrone = open_simulated_drone, site:
         except Refusal:
             await socket.close()
             return
-        if not (same(view_token, session.view_token) or same(socket.headers.get("x-fenceline-key", ""), api_key)):
+        is_viewer = same(view_token, session.view_token)
+        if not (is_viewer or same(socket.headers.get("x-fenceline-key", ""), api_key)):
             await socket.close()
             return
         await socket.accept()
         sent = len(session.messages)
+        # Someone who opens the page during the call also gets what was said before.
+        # Not the agent: it sent those lines itself.
+        earlier = [m for m in session.messages[:sent] if m["type"] in ("transcript", "call_status")] if is_viewer else []
         try:
+            for message in earlier:
+                await socket.send_json(message)
             while True:
                 for message in session.messages[sent:]:
                     await socket.send_json(message)

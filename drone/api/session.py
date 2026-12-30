@@ -104,6 +104,10 @@ class Session:
         """Everyone and everything, seen or not. Only for drawing."""
         return [vars(actor) for actor in self._scene.actors(self._seconds())]
 
+    def pass_on(self, kind: str, data: dict) -> None:
+        """Something about the phone call, from the agent, for whoever is watching."""
+        self._emit(kind, data)
+
     def close(self) -> None:
         self._closed.set()
         self._emit("session_ended", {})

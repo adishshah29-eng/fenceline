@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js'
 import { Actors } from './actors'
+import { addLine, clearCall, showStatus } from './call'
 import { Drone } from './drone'
 import { buildSite, zoneName } from './site'
 import { watch, type State } from './stream'
@@ -145,10 +146,12 @@ const link = new URLSearchParams(location.hash.slice(1))
 const session = link.get('session')
 const token = link.get('token')
 if (session && token) {
-  watch(session, token, (message) => {
+  watch(session, token, clearCall, (message) => {
     if (message.type === 'state') show(message.data)
     else if (message.type === 'actors') actors.update(message.data.actors)
     else if (message.type === 'warning') notice(message.data.message)
+    else if (message.type === 'transcript') addLine(message.data)
+    else if (message.type === 'call_status') showStatus(message.data.status)
     else if (message.type === 'session_ended') byId('mode').textContent = 'Session ended'
   }, notice)
 } else {

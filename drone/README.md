@@ -46,6 +46,8 @@ Run these in the `drone` folder.
 
 Then open http://localhost:8001/test for a page with one button per command. It asks for the `DRONE_API_KEY` from your `.env`. Stop the server with Ctrl+C, which also stops the simulator.
 
+**Play a pretend call** sends a short conversation to `/events`, as Sara's agent will, so you can see it on the 3D page. It doesn't move the drone.
+
 "Follow truck" is refused for now. It arrives with task D13.
 
 | File | What it does |
@@ -86,6 +88,7 @@ Trigger an alarm on the test page, then press **Open 3D view**. The link works o
 | `dashboard/src/site.ts` | Draws the solar farm from `shared/zones.json` |
 | `dashboard/src/drone.ts` | Draws and moves the drone |
 | `dashboard/src/actors.ts` | Draws the people and the truck |
+| `dashboard/src/call.ts` | Shows the phone call: its status and what was said |
 | `dashboard/src/main.ts` | Cameras, lights and the status panel |
 
 ## Fly without the API

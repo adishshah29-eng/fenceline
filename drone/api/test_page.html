@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fenceline test buttons</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 960px; margin: 24px auto; padding: 0 16px; color: #1b2420; background: #f6f8f6; }
+  h1 { font-size: 22px; margin: 0; }
+  main { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 24px; margin-top: 16px; }
+  section { margin-bottom: 16px; }
+  h2 { font-size: 16px; margin: 0 0 8px; }
+  button, input { font: inherit; padding: 8px 14px; border: 1px solid #9aa8a0; border-radius: 6px; background: #fff; }
+  button { cursor: pointer; margin: 0 4px 8px 0; }
+  button:hover:enabled { border-color: #1b2420; }
+  button:disabled { opacity: .45; cursor: default; }
+  #hold { background: #b3261e; border-color: #b3261e; color: #fff; font-weight: 600; }
+  svg { width: 100%; background: #fff; border: 1px solid #c9d2cc; border-radius: 6px; }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 16px; margin: 0; }
+  dt { color: #55635b; } dd { margin: 0; font-variant-numeric: tabular-nums; }
+  #log { height: 150px; overflow: auto; margin: 0; padding: 8px; background: #fff; border: 1px solid #c9d2cc; border-radius: 6px; font-size: 14px; white-space: pre-wrap; }
+</style>
+<h1>Fenceline test buttons</h1>
+<p style="margin:0">Simulated drone. For testing only.</p>
+<main>
+  <div>
+    <section><h2>Session</h2>
+      <form id="start"><label>API key <input id="key" type="password" autocomplete="off" required></label>
+        <p style="margin:8px 0 0"><button>Trigger alarm</button><button type="button" id="end">End session</button> <a id="view" target="_blank" hidden>Open 3D view</a></p></form></section>
+    <section><h2>Go to</h2><div id="zones"></div></section>
+    <section><h2>Move</h2>
+      <button id="hold">Hold position</button><button id="home">Return home</button>
+      <button id="closer">Get closer</button><button id="farther">Move back</button><button id="follow">Follow truck</button></section>
+    <section><h2>Answers</h2><pre id="log" aria-live="polite"></pre></section>
+  </div>
+  <div>
+    <section><h2>Site from above</h2><svg id="map" viewBox="-110 -85 220 170" role="img" aria-label="Map of the site with the drone"></svg></section>
+    <section><h2>State</h2><dl id="state"></dl></section>
+  </div>
+</main>
+<script>
+const site = __SITE__
+const $ = (id) => document.getElementById(id)
+let session = null
+
+function log(text) {
+  $('log').textContent = `${new Date().toLocaleTimeString()}  ${text}\n` + $('log').textContent
+}
+async function api(method, path, body) {
+  const answer = await fetch('/v1/sessions' + path, {
+    method, headers: { 'X-Fenceline-Key': $('key').value, 'Content-Type': 'application/json' },
+    body: body && JSON.stringify(body),
+  })
+  const data = answer.status === 204 ? {} : await answer.json()
+  if (!answer.ok) throw new Error(`${answer.status} ${data.error.code}: ${data.error.message}`)
+  return data
+}
+const attempt = (work) => async (event) => {
+  event?.preventDefault()
+  try { await work() } catch (error) { log(error.message) }
+}
+const send = (action, params = {}, confirmed = false) => attempt(async () => {
+  const id = 'cmd_' + crypto.randomUUID().slice(0, 8)
+  await api('POST', `/${session}/commands`, { command_id: id, action, params, source: 'system', confirmed })
+  log(`${action} ${Object.values(params)}: accepted`)
+})
+function useSession(id) {
+  session = id
+  document.querySelectorAll('main button').forEach((b) => { b.disabled = !id })
+  $('start').querySelector('button').disabled = !!id
+  $('view').hidden = !id
+}
+
+// SVG counts y downwards, so north is minus y.
+const { x_min, x_max, y_min, y_max } = site.boundary
+$('map').innerHTML = `<rect x="${x_min}" y="${-y_max}" width="${x_max - x_min}" height="${y_max - y_min}" fill="none" stroke="#b3261e"/>
+  <rect x="-3" y="-3" width="6" height="6" fill="#55635b"/>` +
+  Object.values(site.zones).map((z) => `<circle cx="${z.x}" cy="${-z.y}" r="3" fill="#9aa8a0"/>
+    <text x="${z.x}" y="${-z.y + (z.y > 0 ? 11 : -6)}" font-size="7" text-anchor="middle">${z.spoken_name}</text>`).join('') +
+  '<path id="drone" d="M0-6 4 5 0 3-4 5z" fill="#1565c0" style="transition:transform .5s linear"/>'
+
+for (const [name, zone] of Object.entries(site.zones)) {
+  const button = document.createElement('button')
+  button.textContent = zone.spoken_name
+  button.onclick = send('go_to_zone', { zone: name })
+  $('zones').append(button)
+}
+$('hold').onclick = send('hold_position')
+$('home').onclick = send('return_home')
+$('closer').onclick = send('adjust_distance', { direction: 'closer' })
+$('farther').onclick = send('adjust_distance', { direction: 'farther' })
+$('follow').onclick = send('follow_target', { target_id: 'truck_1' }, true)
+$('start').onsubmit = attempt(async () => {
+  const started = await api('POST', '', { scenario: 'cable_theft' })
+  useSession(started.session_id)
+  // After the #, so the token isn't sent to the dashboard's server or written in its logs.
+  $('view').href = `http://localhost:5173/#session=${started.session_id}&token=${started.view_token}`
+  log('Alarm triggered. The simulator needs a moment before takeoff.')
+})
+$('end').onclick = attempt(async () => {
+  await api('DELETE', `/${session}`)
+  useSession(null)
+  log('Session ended')
+})
+
+setInterval(async () => {
+  if (!session) return
+  const asked = session
+  try {
+    const s = await api('GET', `/${asked}/state`)
+    const { x, y, altitude } = s.position
+    $('drone').style.transform = `translate(${x}px, ${-y}px) rotate(${s.heading}deg)`
+    const rows = { Mode: s.mode, Zone: s.zone ?? 'between zones', Position: `${x} east, ${y} north`,
+      Height: `${altitude} m`, Speed: `${s.speed} m/s`, Battery: `${s.battery}%` }
+    $('state').innerHTML = Object.entries(rows).map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')
+  } catch (error) {
+    if (session !== asked) return
+    log(error.message)
+    if (error.message.startsWith('404')) useSession(null)
+  }
+}, 500)
+useSession(null)
+</script>
+</html>

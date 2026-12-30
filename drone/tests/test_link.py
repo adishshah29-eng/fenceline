@@ -1,75 +1,15 @@
 """The drone connection, tested with a pretend drone so no simulator is needed."""
-import queue
 import threading
 import time
-from types import SimpleNamespace
 
 import pytest
 
-from api.mavlink.link import MODE_NUMBERS, CommandRefused, DroneError, DroneLink, Replaced, check_simulator_url, mav
+from api.mavlink.link import CommandRefused, DroneError, DroneLink, Replaced, check_simulator_url, mav
+from tests.fakes import FakeDrone
 
-ACCEPTED, DENIED = mav.MAV_RESULT_ACCEPTED, mav.MAV_RESULT_DENIED
 
-
-class FakeDrone:
-    """Answers like ArduPilot. It climbs at once, but only reaches a target if `moves` is true."""
-
-    target_system = target_component = 1
-
-    def __init__(self):
-        self.mav = self
-        self.inbox = queue.Queue()
-        self.sent = []       # command numbers and "target", in order
-        self.targets = []    # (x, y, z, type_mask)
-        self.results = {}    # command: result to answer with. None means stay silent
-        self.arm_refusals = 0
-        self.mode, self.armed, self.moves, self.alive = "STABILIZE", False, True, True
-        self.position = (0.0, 0.0, 0.0)
-
-    def say(self, kind, **fields):
-        self.inbox.put(SimpleNamespace(get_type=lambda: kind, get_srcComponent=lambda: 1, **fields))
-
-    def report(self):
-        self.say("HEARTBEAT", custom_mode=MODE_NUMBERS[self.mode], base_mode=128 if self.armed else 0)
-        x, y, z = self.position
-        self.say("LOCAL_POSITION_NED", x=x, y=y, z=z)
-        self.say("EXTENDED_SYS_STATE", landed_state=1 if z > -0.5 else 2)
-
-    def recv_match(self, blocking, timeout):
-        try:
-            return self.inbox.get(timeout=0.02)
-        except queue.Empty:
-            if self.alive:
-                self.report()
-            return None
-
-    def close(self):
-        pass
-
-    def command_long_send(self, system, component, command, attempt, *p):
-        self.sent.append(command)
-        result = self.results.get(command, ACCEPTED)
-        if command == mav.MAV_CMD_COMPONENT_ARM_DISARM and self.arm_refusals:
-            self.arm_refusals -= 1
-            result = mav.MAV_RESULT_FAILED
-        if result is None:
-            return
-        if result == ACCEPTED:
-            if command == mav.MAV_CMD_DO_SET_MODE:
-                self.mode = next(n for n, number in MODE_NUMBERS.items() if number == p[1])
-                if self.mode == "RTL":
-                    self.position, self.armed = (0.0, 0.0, 0.0), False
-            elif command == mav.MAV_CMD_COMPONENT_ARM_DISARM:
-                self.armed = True
-            elif command == mav.MAV_CMD_NAV_TAKEOFF:
-                self.position = (0.0, 0.0, -p[6])
-        self.say("COMMAND_ACK", command=command, result=result)
-
-    def set_position_target_local_ned_send(self, t, system, component, frame, mask, x, y, z, *rest):
-        self.sent.append("target")
-        self.targets.append((x, y, z, mask))
-        if self.moves:
-            self.position = (x, y, z)
+def allow_anything(east, north, up):
+    pass
 
 
 @pytest.fixture
@@ -79,7 +19,7 @@ def drone():
 
 @pytest.fixture
 def link(drone):
-    link = DroneLink("tcp:127.0.0.1:5760", connect=lambda url: drone, reply_timeout=0.2)
+    link = DroneLink("tcp:127.0.0.1:5760", allow_anything, connect=lambda url: drone, reply_timeout=0.2)
     link.start(timeout=5)
     yield link
     link.close()
@@ -114,7 +54,7 @@ def test_a_local_simulator_is_allowed(url):
                                  "tcp:127.0.0.1.example.com:5760", ""])
 def test_anything_that_could_be_a_real_drone_is_refused(url):
     with pytest.raises(ValueError):
-        DroneLink(url)
+        DroneLink(url, allow_anything)
 
 
 def test_a_whole_flight(link, drone):
@@ -149,7 +89,7 @@ def test_hold_interrupts_a_flight(link, drone):
 
 
 def test_an_older_order_cannot_send_after_a_newer_one(link, drone):
-    old = link._new_order()
+    old = link.new_order()
     link.hold()
     count = len(drone.sent)
     with pytest.raises(Replaced):
@@ -158,7 +98,7 @@ def test_an_older_order_cannot_send_after_a_newer_one(link, drone):
 
 
 def test_a_refusal_is_not_repeated(link, drone):
-    drone.results[mav.MAV_CMD_DO_SET_MODE] = DENIED
+    drone.results[mav.MAV_CMD_DO_SET_MODE] = mav.MAV_RESULT_DENIED
     with pytest.raises(CommandRefused):
         link.hold()
     assert drone.sent.count(mav.MAV_CMD_DO_SET_MODE) == 1
@@ -178,3 +118,35 @@ def test_a_lost_drone_is_reported(link, drone):
     thread.join(5)
     assert "Lost the drone" in str(errors[0])
     assert not link.connected
+
+
+def test_a_late_start_cannot_jump_ahead_of_a_newer_order(link, drone):
+    link.take_off(25)
+    trip = link.new_order()
+    link.hold(link.new_order())
+    with pytest.raises(Replaced):
+        link.go_to(20, 65, 25, trip)
+    assert drone.targets == []
+
+
+def test_a_forbidden_position_never_reaches_the_drone(drone):
+    def forbid(east, north, up):
+        if east > 100:
+            raise PermissionError
+
+    link = DroneLink("tcp:127.0.0.1:5760", forbid, connect=lambda url: drone)
+    link.start(timeout=5)
+    link.take_off(25)
+    with pytest.raises(PermissionError):
+        link.go_to(101, 0, 25)
+    link.close()
+    assert drone.targets == []
+
+
+def test_the_simulator_is_at_flying_speed_before_takeoff(drone):
+    link = DroneLink("tcp:127.0.0.1:5760", allow_anything, connect=lambda url: drone, speedup=1)
+    link.start(timeout=5)
+    link.take_off(25)
+    link.close()
+    assert drone.params == {"SIM_SPEEDUP": 1}
+    assert drone.sent.index("param") < drone.sent.index(mav.MAV_CMD_NAV_TAKEOFF)

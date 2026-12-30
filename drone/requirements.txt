@@ -1,2 +1,4 @@
+fastapi[standard]>=0.115,<1
+jsonschema>=4,<5
 pymavlink==2.4.50
 pytest>=9,<10

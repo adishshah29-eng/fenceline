@@ -1,0 +1,335 @@
+"""The API with a pretend drone. Answers are checked against shared/schemas/."""
+import copy
+import itertools
+import json
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+from jsonschema import Draft202012Validator
+from starlette.websockets import WebSocketDisconnect
+
+from api.main import create_app
+from api.mavlink.link import DroneLink, mav
+from api.settings import DRONE_DIR, load_site
+from tests.fakes import FakeDrone
+
+KEY = {"X-Fenceline-Key": "test-key"}
+SCHEMAS = DRONE_DIR.parent / "shared" / "schemas"
+
+
+def check(answer: dict, schema: str) -> dict:
+    Draft202012Validator(json.loads((SCHEMAS / f"{schema}.schema.json").read_text(encoding="utf-8"))).validate(answer)
+    return answer
+
+
+def eventually(test, seconds=5):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if test():
+            return
+        time.sleep(0.02)
+    raise AssertionError("It never happened")
+
+
+class Site:
+    """The API, its pretend drone and shortcuts for calling it."""
+
+    def __init__(self, site=None, seconds=600):
+        self.drone = FakeDrone()
+        self.stopped = 0
+        self.ids = itertools.count(1)
+        self.app = create_app("test-key", self.open_drone, site, seconds)
+        self.http = TestClient(self.app, headers=KEY)
+
+    def open_drone(self, check_target):
+        link = DroneLink("tcp:127.0.0.1:5760", check_target, connect=lambda url: self.drone, reply_timeout=0.3)
+
+        def stop():
+            self.stopped += 1
+
+        return link, stop
+
+    def start(self):
+        answer = self.http.post("/v1/sessions", json={"scenario": "cable_theft"})
+        assert answer.status_code == 201, answer.text
+        self.session = check(answer.json(), "session")
+        self.url = f"/v1/sessions/{self.session['session_id']}"
+        return self
+
+    def state(self):
+        answer = self.http.get(self.url + "/state")
+        assert answer.status_code == 200
+        return check(answer.json(), "state")
+
+    def wait_for(self, mode):
+        eventually(lambda: self.state()["mode"] == mode)
+
+    def send(self, action, params=None, confirmed=False, command_id=None):
+        body = {"command_id": command_id or f"cmd_{next(self.ids)}", "action": action, "params": params or {},
+                "source": "voice", "confirmed": confirmed}
+        answer = self.http.post(self.url + "/commands", json=body)
+        check(answer.json(), "command_accepted" if answer.status_code == 202 else "error")
+        return answer
+
+    def refused(self, *args, **kwargs):
+        answer = self.send(*args, **kwargs)
+        return answer.status_code, answer.json()["error"]["code"]
+
+
+@pytest.fixture
+def world():
+    world = Site()
+    with world.http:
+        yield world.start()
+
+
+def test_an_alarm_sends_the_drone_to_the_north_fence(world):
+    world.wait_for("holding")
+    state = world.state()
+    assert state["position"] == {"x": 20, "y": 65, "altitude": 25}
+    assert state["zone"] == "north_fence"
+
+
+def test_it_flies_to_a_zone_and_comes_home(world):
+    world.wait_for("holding")
+    assert world.send("go_to_zone", {"zone": "main_gate"}).status_code == 202
+    eventually(lambda: world.state()["zone"] == "main_gate")
+    assert world.send("return_home").status_code == 202
+    world.wait_for("landed")
+    assert world.state()["zone"] is None
+
+
+def test_it_takes_off_again_after_landing(world):
+    world.wait_for("holding")
+    world.send("return_home")
+    world.wait_for("landed")
+    world.send("go_to_zone", {"zone": "cable_store"})
+    eventually(lambda: world.state()["zone"] == "cable_store")
+
+
+def test_hold_stops_a_trip(world):
+    world.wait_for("holding")
+    world.drone.moves = False
+    world.send("go_to_zone", {"zone": "main_gate"})
+    world.wait_for("flying")
+    assert world.send("hold_position").status_code == 202
+    world.wait_for("holding")
+    assert world.drone.mode == "BRAKE"
+
+
+def test_the_last_of_many_quick_commands_wins(world):
+    world.wait_for("holding")
+    for _ in range(10):
+        world.send("go_to_zone", {"zone": "main_gate"})
+        world.send("hold_position")
+        eventually(lambda: world.drone.mode == "BRAKE")
+        targets = len(world.drone.targets)
+        time.sleep(0.05)
+        assert world.drone.mode == "BRAKE" and len(world.drone.targets) == targets
+
+
+def test_hold_during_startup_keeps_the_drone_on_the_ground():
+    world = Site()
+    world.drone.arm_refusals = 1000  # not ready to fly yet
+    with world.http:
+        world.start()
+        eventually(lambda: mav.MAV_CMD_COMPONENT_ARM_DISARM in world.drone.sent)
+        assert world.send("hold_position").status_code == 202
+        world.wait_for("landed")
+        world.drone.arm_refusals = 0
+        time.sleep(1.2)  # long enough for the old order to try again
+        assert not world.drone.armed
+
+
+def test_the_same_command_id_does_nothing_new(world):
+    world.wait_for("holding")
+    first = world.send("go_to_zone", {"zone": "main_gate"}, command_id="same")
+    eventually(lambda: world.state()["zone"] == "main_gate")
+    targets = len(world.drone.targets)
+    again = world.send("go_to_zone", {"zone": "cable_store"}, command_id="same")
+    assert (again.status_code, again.json()) == (first.status_code, first.json())
+    time.sleep(0.1)
+    assert len(world.drone.targets) == targets
+
+
+def test_a_zone_outside_the_fence_is_never_flown_to():
+    site = copy.deepcopy(load_site())
+    site["zones"]["main_gate"]["y"] = -80
+    world = Site(site)
+    with world.http:
+        world.start().wait_for("holding")
+        targets = len(world.drone.targets)
+        world.send("go_to_zone", {"zone": "main_gate"})
+        eventually(lambda: world.drone.mode == "BRAKE")
+        assert len(world.drone.targets) == targets
+
+
+def test_low_battery_brings_it_home_and_blocks_new_trips(world):
+    world.wait_for("holding")
+    world.drone.battery = 20
+    eventually(lambda: world.drone.mode == "RTL")
+    world.wait_for("landed")
+    assert world.refused("go_to_zone", {"zone": "main_gate"}) == (409, "low_battery")
+    assert world.send("hold_position").status_code == 202
+
+
+def test_refusals(world):
+    assert world.refused("go_to_zone", {"zone": "east_gate"}) == (422, "unknown_zone")
+    assert world.refused("follow_target", {"target_id": "truck_1"}) == (409, "confirmation_required")
+    assert world.refused("follow_target", {"target_id": "truck_1"}, confirmed=True) == (404, "target_not_found")
+
+
+@pytest.mark.parametrize("change", [{"action": "do_a_flip"}, {"params": {}}, {"confirmed": "yes"}, {"source": "tv"},
+                                    {"command_id": ""}])
+def test_badly_formed_commands(world, change):
+    body = {"command_id": "x", "action": "go_to_zone", "params": {"zone": "main_gate"}, "source": "voice", "confirmed": False}
+    answer = world.http.post(world.url + "/commands", json=body | change)
+    assert answer.status_code == 422
+    assert check(answer.json(), "error")["error"]["code"] == "invalid_command"
+
+
+def test_unknown_extra_fields_are_ignored(world):
+    body = {"command_id": "x", "action": "hold_position", "params": {}, "source": "voice", "confirmed": False, "mood": "calm"}
+    assert world.http.post(world.url + "/commands", json=body).status_code == 202
+
+
+def test_a_lost_drone_shows_as_an_error(world):
+    world.wait_for("holding")
+    world.drone.alive = False
+    world.wait_for("error")
+    assert world.refused("go_to_zone", {"zone": "main_gate"}) == (503, "drone_unavailable")
+    assert world.send("hold_position").status_code == 202
+
+
+def test_only_one_session_at_a_time_and_closing_frees_it(world):
+    busy = world.http.post("/v1/sessions", json={"scenario": "cable_theft"})
+    assert (busy.status_code, check(busy.json(), "error")["error"]["code"]) == (503, "drone_unavailable")
+    assert world.http.delete(world.url).status_code == 204
+    assert world.stopped == 1
+    assert world.http.get(world.url + "/state").status_code == 404
+    world.drone = FakeDrone()
+    world.start().wait_for("holding")
+
+
+def test_a_session_closes_by_itself():
+    world = Site(seconds=0.5)
+    with world.http:
+        world.start()
+        eventually(lambda: world.http.get(world.url + "/state").status_code == 404)
+        assert world.stopped == 1
+
+
+def test_stopping_the_server_stops_the_drone():
+    world = Site()
+    with world.http:
+        world.start()
+    assert world.stopped == 1
+
+
+@pytest.mark.parametrize("headers", [{}, {"X-Fenceline-Key": "wrong"}])
+def test_the_key_is_required(headers):
+    with TestClient(Site().app) as http:
+        answer = http.post("/v1/sessions", json={"scenario": "cable_theft"}, headers=headers)
+        assert (answer.status_code, check(answer.json(), "error")["error"]["code"]) == (401, "unauthorized")
+        assert http.get("/healthz").json() == {"status": "ok"}
+
+
+def test_it_will_not_start_without_a_key():
+    with pytest.raises(RuntimeError):
+        create_app("")
+
+
+def test_the_test_page_does_not_contain_the_key(world):
+    page = world.http.get("/test").text
+    assert "north_fence" in page and "test-key" not in page
+
+
+class Stream:
+    """Reads the live stream and checks every message against the contract."""
+
+    def __init__(self, socket):
+        self.socket = socket
+
+    def next(self, *kinds):
+        """The next message of one of these kinds, skipping the others."""
+        for _ in range(200):
+            message = check(self.socket.receive_json(), "stream_message")
+            if message["type"] == "state":
+                check(message["data"], "state")
+            if message["type"] in kinds:
+                return message
+        raise AssertionError(f"No {kinds} message came")
+
+
+def watch(world):
+    return world.http.websocket_connect(f"{world.url}/stream?view_token={world.session['view_token']}")
+
+
+def test_the_stream_reports_a_trip(world):
+    world.wait_for("holding")
+    with watch(world) as socket:
+        stream = Stream(socket)
+        assert stream.next("state")["data"]["session_id"] == world.session["session_id"]
+        world.send("go_to_zone", {"zone": "main_gate"}, command_id="trip")
+        assert stream.next("arrived")["data"] == {"zone": "main_gate"}
+        assert stream.next("command_completed")["data"] == {"command_id": "trip", "action": "go_to_zone"}
+        assert stream.next("state")["data"]["zone"] == "main_gate"
+
+
+def test_the_stream_says_when_a_command_was_replaced(world):
+    world.wait_for("holding")
+    world.drone.moves = False
+    with watch(world) as socket:
+        stream = Stream(socket)
+        world.send("go_to_zone", {"zone": "main_gate"}, command_id="old")
+        world.wait_for("flying")
+        world.send("hold_position", command_id="new")
+        ends = {m["data"]["command_id"]: m for m in (stream.next("command_failed", "command_completed") for _ in range(2))}
+        assert ends["old"]["data"]["code"] == "replaced"
+        assert ends["new"]["type"] == "command_completed"
+
+
+def test_the_stream_warns_about_low_battery(world):
+    world.wait_for("holding")
+    with watch(world) as socket:
+        world.drone.battery = 20
+        assert Stream(socket).next("warning")["data"]["code"] == "low_battery"
+
+
+def test_the_stream_sends_about_five_states_a_second(world):
+    with watch(world) as socket:
+        stream = Stream(socket)
+        stream.next("state")
+        started = time.monotonic()
+        for _ in range(5):
+            stream.next("state")
+        assert 0.8 < time.monotonic() - started < 1.5
+
+
+def test_the_stream_ends_with_the_session(world):
+    with watch(world) as socket, watch(world) as second:
+        world.http.delete(world.url)
+        for viewer in (socket, second):
+            Stream(viewer).next("session_ended")
+            with pytest.raises(WebSocketDisconnect):
+                viewer.receive_json()
+
+
+def test_the_agent_can_watch_with_its_key(world):
+    with world.http.websocket_connect(world.url + "/stream", headers=KEY) as socket:
+        Stream(socket).next("state")
+
+
+def test_the_stream_refuses_strangers():
+    world = Site()
+    with world.http:
+        world.start()
+        stranger = TestClient(world.app)
+        token = world.session["view_token"]
+        for path in [world.url + "/stream", world.url + "/stream?view_token=wrong",
+                     f"/v1/sessions/ses_other/stream?view_token={token}"]:
+            with pytest.raises(WebSocketDisconnect), stranger.websocket_connect(path):
+                pass
+        with stranger.websocket_connect(f"{world.url}/stream?view_token={token}"):
+            pass

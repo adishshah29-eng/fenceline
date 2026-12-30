@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Fenceline live view</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="view"></div>
+    <header>
+      <h1>Fenceline</h1>
+      <span class="simulated">Simulated</span>
+    </header>
+    <section id="status" aria-label="Drone status">
+      <p id="mode" aria-live="polite">Connecting</p>
+      <dl>
+        <dt>Place</dt><dd id="place">-</dd>
+        <dt>Height</dt><dd id="height">-</dd>
+        <dt>Speed</dt><dd id="speed">-</dd>
+        <dt>Battery</dt><dd id="battery">-</dd>
+      </dl>
+    </section>
+    <p id="notice" role="status" hidden></p>
+    <nav aria-label="Camera">
+      <button id="overview" aria-pressed="true">Whole site</button>
+      <button id="follow" aria-pressed="false">Follow drone</button>
+    </nav>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

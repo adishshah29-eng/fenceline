@@ -7,6 +7,7 @@ from api.settings import DRONE_DIR, setting
 
 PARAMS = DRONE_DIR / "sim" / "copter.parm"
 PORT = 5760
+STARTUP_SPEEDUP = 10  # GPS takes about 40 seconds to settle at normal speed
 
 
 def port_in_use(port: int) -> bool:
@@ -16,9 +17,12 @@ def port_in_use(port: int) -> bool:
 
 
 class Simulator:
-    """One simulated drone, listening on tcp:127.0.0.1:5760."""
+    """One simulated drone, listening on tcp:127.0.0.1:5760.
 
-    def __init__(self, speedup: int = 1) -> None:
+    It starts up fast. DroneLink(speedup=...) sets the flying speed just before takeoff.
+    """
+
+    def __init__(self) -> None:
         program = setting("ARDUCOPTER_PATH")
         if not program or not Path(program).is_file():
             raise RuntimeError("Set ARDUCOPTER_PATH in drone/.env to your ArduCopter simulator program")
@@ -30,7 +34,7 @@ class Simulator:
         try:
             # --wipe forgets old settings, so every run starts the same way.
             self._process = subprocess.Popen(
-                [program, "--model", "+", "--wipe", "--speedup", str(speedup), "--defaults", str(PARAMS)],
+                [program, "--model", "+", "--wipe", "--speedup", str(STARTUP_SPEEDUP), "--defaults", str(PARAMS)],
                 cwd=work, stdout=self._log, stderr=subprocess.STDOUT,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )

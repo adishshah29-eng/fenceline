@@ -6,9 +6,11 @@
 import argparse
 import math
 import time
+from functools import partial
 
 from api.mavlink.link import DroneLink
 from api.mavlink.simulator import Simulator
+from api.safety import check_target
 from api.settings import load_site, setting
 
 
@@ -35,11 +37,13 @@ def main() -> None:
     parser.add_argument("--speedup", type=int, default=1)
     args = parser.parse_args()
     started = time.monotonic()
-    with Simulator(args.speedup):
-        link = DroneLink(setting("MAVLINK_URL", "tcp:127.0.0.1:5760"))
+    site = load_site()
+    with Simulator():
+        link = DroneLink(setting("MAVLINK_URL", "tcp:127.0.0.1:5760"), partial(check_target, site),
+                         speedup=args.speedup)
         link.start()
         try:
-            fly(link, load_site())
+            fly(link, site)
         finally:
             link.close()
     print(f"Done in {time.monotonic() - started:.0f} s")

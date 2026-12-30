@@ -36,9 +36,50 @@ Run these in the `drone` folder.
    ```
 
 2. Get the ArduCopter simulator. Download the files in https://firmware.ardupilot.org/Tools/MissionPlanner/sitl/CopterStable/ into one folder outside this repo, and rename `ArduCopter.elf` to `ArduCopter.exe`.
-3. Copy `.env.example` to `.env` and set `ARDUCOPTER_PATH` to that `.exe`.
+3. Copy `.env.example` to `.env` and set `ARDUCOPTER_PATH` to that `.exe`. Set `DRONE_API_KEY` to a long random string. Sara needs the same one.
 
-## Fly
+## Run the API
+
+```powershell
+.venv\Scripts\python -m api.main
+```
+
+Then open http://localhost:8001/test for a page with one button per command. It asks for the `DRONE_API_KEY` from your `.env`. Stop the server with Ctrl+C, which also stops the simulator.
+
+"Get closer", "Move back" and "Follow truck" are refused for now. They arrive with tasks D10 and D13.
+
+| File | What it does |
+|---|---|
+| `api/main.py` | The web addresses from `shared/API.md` |
+| `api/session.py` | One incident: takes commands, runs them, reports the state |
+| `api/safety.py` | Decides whether an action is allowed |
+| `api/mavlink/link.py` | Talks to the drone |
+
+## See it in 3D
+
+Needs Node.js 22.18 or newer. Install once, in the `dashboard` folder:
+
+```powershell
+npm install
+```
+
+Keep the API running, and in a second terminal in the `dashboard` folder run:
+
+```powershell
+npm run dev
+```
+
+Trigger an alarm on the test page, then press **Open 3D view**. The link works only for that session.
+
+| File | What it does |
+|---|---|
+| `dashboard/src/stream.ts` | Listens to the live stream |
+| `dashboard/src/convert.ts` | Turns site positions into 3D positions |
+| `dashboard/src/site.ts` | Draws the solar farm from `shared/zones.json` |
+| `dashboard/src/drone.ts` | Draws and moves the drone |
+| `dashboard/src/main.ts` | Cameras, lights and the status panel |
+
+## Fly without the API
 
 Visits all five zones and comes home. It starts and stops the simulator itself.
 
@@ -53,4 +94,6 @@ Visits all five zones and comes home. It starts and stops the simulator itself.
 .venv\Scripts\python -m pytest -m sitl -s
 ```
 
-The first uses a pretend drone. The second flies the real simulator and takes about a minute.
+The first uses a pretend drone. The second flies the real simulator and takes about two minutes. Close the API first, because both use the same simulator port.
+
+For the dashboard, in its folder: `npm test`, then `npm run build`, which also checks the types.

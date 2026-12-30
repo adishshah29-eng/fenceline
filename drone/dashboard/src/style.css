@@ -1,0 +1,27 @@
+:root { color-scheme: dark; --panel: rgb(12 20 30 / 0.82); --line: rgb(255 255 255 / 0.16); --amber: #ffb84d; }
+* { box-sizing: border-box; }
+body { margin: 0; height: 100dvh; overflow: hidden; background: #101c2c; color: #eef3f7; font: 16px/1.4 system-ui, sans-serif; }
+#view { position: fixed; inset: 0; overflow: hidden; }
+#view canvas { display: block; }
+header { position: absolute; top: 20px; left: 20px; display: flex; align-items: center; gap: 12px; }
+h1 { margin: 0; font-size: 22px; font-weight: 650; }
+.simulated { padding: 2px 10px; border-radius: 4px; background: var(--amber); color: #1d1405; font-size: 14px; font-weight: 650; }
+#status { position: absolute; top: 64px; left: 20px; width: 230px; padding: 14px 16px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+#mode { margin: 0 0 8px; font-size: 18px; font-weight: 600; }
+dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin: 0; }
+dt { color: #a9b8c6; }
+dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.low { color: var(--amber); font-weight: 650; }
+#notice { position: absolute; top: 20px; left: 50%; translate: -50% 0; max-width: min(460px, 90vw); margin: 0; padding: 10px 16px; background: var(--panel); border: 1px solid var(--amber); border-radius: 8px; text-align: center; }
+nav { position: absolute; bottom: 20px; left: 20px; display: flex; gap: 8px; }
+button { padding: 10px 16px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: inherit; font: inherit; cursor: pointer; }
+button:hover { border-color: #eef3f7; }
+button:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+button[aria-pressed='true'] { background: #eef3f7; color: #101c2c; }
+.zone { padding: 2px 8px; border-radius: 4px; background: rgb(12 20 30 / 0.65); font-size: 13px; white-space: nowrap; }
+.zone.here { background: var(--amber); color: #1d1405; font-weight: 600; }
+@media (max-width: 600px) {
+  #status { width: auto; right: 20px; padding: 10px 14px; }
+  dl { grid-template-columns: auto 1fr auto 1fr; }
+  #notice { top: auto; bottom: 80px; width: 90vw; }
+}

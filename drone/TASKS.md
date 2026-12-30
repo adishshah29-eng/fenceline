@@ -18,16 +18,16 @@ You don't need Sara's code until 14 January. The test buttons in D5 stand in for
 
 - [x] **D4. MAVLink link.** Connect with pymavlink, take off, go to a point, hold, return home, read position and battery.
   Done when: a small script visits all five zones and returns.
-- [ ] **D5. Drone API, first version.** `POST /sessions`, `/commands`, `/state`, `/healthz`, plus a plain page with one button per command.
+- [x] **D5. Drone API, first version.** `POST /sessions`, `/commands`, `/state`, `/healthz`, plus a plain page with one button per command.
   Done when: buttons fly the drone, and `/state` passes its schema.
-- [ ] **D6. Safety checks.** Boundary, altitude and battery, with the error codes in the contract.
+- [x] **D6. Safety checks.** Boundary, altitude and battery, with the error codes in the contract.
   Done when: tests prove the drone refuses to leave the site.
 
 ## 11 to 13 January: something to see
 
-- [ ] **D7. Live stream.** `WS /stream` with `state`, `arrived`, `command_completed`, `command_failed`.
+- [x] **D7. Live stream.** `WS /stream` with `state`, `arrived`, `command_completed`, `command_failed`.
   Done when: every message passes `stream_message.schema.json`.
-- [ ] **D8. 3D site.** Fence, gate, solar panels, control room and drone, moving from the live stream. Simple shapes first.
+- [x] **D8. 3D site.** Fence, gate, solar panels, control room and drone, moving from the live stream. Simple shapes first.
   Done when: the drone on screen matches `/state`.
 - [ ] **D9. Cable theft scene.** Two people and a truck near the north fence. `/scene` reports only what is close enough and in view.
   Done when: `/scene` gives different answers near and far.

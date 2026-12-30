@@ -4,7 +4,10 @@ A background thread is the only reader. It keeps `Telemetry` up to date and wake
 The methods here block, so async code must call them through a thread.
 
 The newest order always wins. Each order takes a number, and an older order may not send anything
-once a newer one exists. That is how hold() can cut in at any moment.
+once a newer one exists. That is how hold() can cut in at any moment. Callers that queue work take
+the number with new_order() when the order arrives, so a late start can't jump ahead.
+
+`check_target(east, north, up)` runs before every position is sent and raises to forbid it.
 """
 import math
 import threading
@@ -67,11 +70,17 @@ def check_simulator_url(url: str) -> None:
 
 
 class DroneLink:
-    def __init__(self, url: str, connect: Callable = mavutil.mavlink_connection, reply_timeout: float = 2.0) -> None:
+    def __init__(self, url: str, check_target: Callable[[float, float, float], None],
+                 connect: Callable = mavutil.mavlink_connection, reply_timeout: float = 2.0,
+                 speedup: int | None = None) -> None:
+        """`speedup`: the simulator starts up fast, and is set to this speed just before takeoff."""
         check_simulator_url(url)
         self._url = url
+        self._check_target = check_target
         self._connect = connect
         self._reply_timeout = reply_timeout
+        self._speedup = speedup
+        self._params: dict[str, float] = {}
         self._changed = threading.Condition()  # guards everything below it
         self._telemetry = Telemetry()
         self._last_heartbeat: float | None = None
@@ -118,18 +127,34 @@ class DroneLink:
 
     # ---- orders ----
 
-    def take_off(self, up: float, timeout: float = 90) -> None:
+    def new_order(self) -> int:
+        """Take the next number. Everything ordered before this stops."""
+        with self._changed:
+            self._order += 1
+            self._changed.notify_all()  # wakes the older order, so it can give up
+            return self._order
+
+    def is_newest(self, order: int) -> bool:
+        with self._changed:
+            return order == self._order
+
+    def take_off(self, up: float, order: int | None = None, timeout: float = 90) -> None:
         """Wait until the drone is ready, then arm and climb."""
-        order = self._new_order()
+        order = order or self.new_order()
         self._wait(lambda t: t.up is not None, timeout, "a position", order)
+        self._check_target(self.telemetry.east, self.telemetry.north, up)
         self._set_mode("GUIDED", order)
         self._arm(order, timeout)
+        if self._speedup:
+            self._set_param("SIM_SPEEDUP", self._speedup)
         self._command(order, mav.MAV_CMD_NAV_TAKEOFF, 0, 0, 0, 0, 0, 0, up)
         self._wait(lambda t: t.up >= up - 1, timeout, f"the climb to {up:g} m", order)
 
-    def go_to(self, east: float, north: float, up: float, timeout: float = 90, within: float = 1.5) -> None:
+    def go_to(self, east: float, north: float, up: float, order: int | None = None,
+              timeout: float = 90, within: float = 1.5) -> None:
         """Fly in a straight line and wait until the drone is there."""
-        order = self._new_order()
+        order = order or self.new_order()
+        self._check_target(east, north, up)
         if self.telemetry.landed is not False:
             raise DroneError("The drone must be in the air first")
         if self.telemetry.mode != "GUIDED":
@@ -141,23 +166,17 @@ class DroneLink:
         self._wait(lambda t: math.dist((t.east, t.north, t.up), (east, north, up)) <= within,
                    timeout, f"arrival at ({east:g}, {north:g})", order)
 
-    def hold(self) -> None:
+    def hold(self, order: int | None = None) -> None:
         """Stop and hover now. Cancels whatever else was going on."""
-        self._set_mode("BRAKE", self._new_order())
+        self._set_mode("BRAKE", order or self.new_order())
 
-    def return_home(self, timeout: float = 180) -> None:
+    def return_home(self, order: int | None = None, timeout: float = 180) -> None:
         """Fly home, land and wait until the motors stop."""
-        order = self._new_order()
+        order = order or self.new_order()
         self._set_mode("RTL", order)
         self._wait(lambda t: t.landed and not t.armed, timeout, "landing at home", order)
 
     # ---- sending ----
-
-    def _new_order(self) -> int:
-        with self._changed:
-            self._order += 1
-            self._changed.notify_all()  # wakes the older order, so it can give up
-            return self._order
 
     def _check_order(self, order: int | None) -> None:
         if order is not None and order != self._order:
@@ -193,6 +212,18 @@ class DroneLink:
                     raise CommandRefused(f"{name}: {reason}. {self._telemetry.last_text}".strip())
         raise DroneError(f"{name}: no answer from the drone")
 
+    def _set_param(self, name: str, value: float) -> None:
+        """Change a setting and wait until the drone repeats it back."""
+        for _ in range(3):
+            with self._changed:
+                self._params.pop(name, None)
+            self._send(None, lambda m: m.param_set_send(
+                self._conn.target_system, self._conn.target_component, name.encode(), value, mav.MAV_PARAM_TYPE_REAL32))
+            with self._changed:
+                if self._changed.wait_for(lambda: self._params.get(name) == value, self._reply_timeout):
+                    return
+        raise DroneError(f"The drone didn't accept {name}={value}")
+
     def _set_mode(self, name: str, order: int) -> None:
         self._command(order, mav.MAV_CMD_DO_SET_MODE, mav.MAV_MODE_FLAG_CUSTOM_MODE_ENABLED, MODE_NUMBERS[name])
         self._wait(lambda t: t.mode == name, 5, f"mode {name}", order)
@@ -216,6 +247,8 @@ class DroneLink:
         with self._changed:
             while True:
                 self._check_order(order)
+                if self._stop.is_set():
+                    raise DroneError("The connection was closed")
                 if self._last_heartbeat is not None and not self._is_connected():
                     raise DroneError(f"Lost the drone while waiting for {what}")
                 if test(self._telemetry):
@@ -257,6 +290,8 @@ class DroneLink:
         with self._changed:
             if kind == "HEARTBEAT":
                 self._last_heartbeat = time.monotonic()
+            elif kind == "PARAM_VALUE":
+                self._params[m.param_id] = m.param_value
             elif kind == "COMMAND_ACK" and m.result != mav.MAV_RESULT_IN_PROGRESS:
                 self._replies[m.command] = (self._replies.get(m.command, (0, 0))[0] + 1, m.result)
             self._telemetry = replace(self._telemetry, **new)

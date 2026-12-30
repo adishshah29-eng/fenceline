@@ -7,16 +7,16 @@ You don't need Sara's code until 14 January. The test buttons in D5 stand in for
 
 - [ ] **D1. Agree the contract.** Read `shared/API.md` with Sara, fix anything unclear, then both fill in section 8.
   Done when: both names are in the table on `main`.
-- [ ] **D2. Fly the simulator by hand.** Install ArduPilot SITL (in WSL2 if you're on Windows). Take off and fly with typed commands.
+- [x] **D2. Fly the simulator by hand.** Install ArduPilot SITL (in WSL2 if you're on Windows). Take off and fly with typed commands.
   Done when: the simulated drone reaches 25 m and comes home.
-- [ ] **D3. Choose what to reuse.** List the parts of your existing drone work that fit here. Note where each came from and its date in `drone/REUSED.md`. The hackathon asks for this.
+- [x] **D3. Choose what to reuse.** List the parts of your existing drone work that fit here. Note where each came from and its date in `drone/REUSED.md`. The hackathon asks for this.
   Done when: the list exists, even if it's empty.
 
 *4 to 7 January: break.*
 
 ## 8 to 10 January: the drone obeys buttons
 
-- [ ] **D4. MAVLink link.** Connect with pymavlink, take off, go to a point, hold, return home, read position and battery.
+- [x] **D4. MAVLink link.** Connect with pymavlink, take off, go to a point, hold, return home, read position and battery.
   Done when: a small script visits all five zones and returns.
 - [ ] **D5. Drone API, first version.** `POST /sessions`, `/commands`, `/state`, `/healthz`, plus a plain page with one button per command.
   Done when: buttons fly the drone, and `/state` passes its schema.

@@ -1,0 +1,5 @@
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-m 'not sitl'"
+markers = ["sitl: needs the real ArduPilot simulator. Run with: pytest -m sitl"]

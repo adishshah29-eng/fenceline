@@ -1,11 +1,13 @@
 # MAVLink guide
 
 How each command in `shared/API.md` becomes MAVLink messages through pymavlink.
-Function names were checked against pymavlink 2.4.50. **The flights haven't been tested yet**, so confirm each row in the simulator during task D4.
+Function names were checked against pymavlink 2.4.50. Take off, `go_to_zone`, `hold_position` and `return_home` were flown in the simulator in task D4. **The other rows haven't been tested yet.**
 
 ## The simulator
 
 ArduPilot SITL is a real autopilot program running on a computer with a pretend drone. Run it as a separate program next to our API.
+
+On Windows, `api/mavlink/simulator.py` starts the ready-made Windows version. See `README.md`.
 
 From an ArduPilot source folder, on Linux or in WSL2:
 

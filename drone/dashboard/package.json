@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
-    "test": "node --test src/convert.test.ts"
+    "test": "node --test src/convert.test.ts src/readings.test.ts src/shots.test.ts"
   },
   "dependencies": {
     "three": "^0.171.0"

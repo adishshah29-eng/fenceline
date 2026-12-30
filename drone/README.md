@@ -86,6 +86,12 @@ There are two pages:
 
 You can also trigger an alarm on the test page and press **Open 3D view**. Each link works only for its own session.
 
+**Photos:** once the drone is within 30 m and has a clear view, the dashboard takes a close-up of each person and of the truck's number plate. They are pictures of the 3D scene, and they stay in that browser tab: nothing is sent or stored elsewhere. The page knows the number plate because we made it up; it doesn't read it from the picture.
+
+Everything in the 3D world has its real size, and 1 unit is 1 metre: the drone is about 1.3 m across with its propellers, a person 1.8 m tall. In **Whole site** a ring shows where the drone is.
+
+The health window shows only what the live stream can tell us: battery, flying time left (judged by how fast the battery goes down), connection, nearest person and distance to the site boundary. The stream has no motor or GPS readings. The letters come from Google Fonts; without internet the page uses the computer's own.
+
 ### Try the whole demo without a phone
 
 Keep the API and the dashboard running. In a third terminal in the `drone` folder run:
@@ -102,7 +108,7 @@ It stands in for Sara's voice agent and never calls anyone. On the dashboard, ty
 | `dashboard/src/convert.ts` | Turns site positions into 3D positions |
 | `dashboard/src/site.ts` | Draws the solar farm from `shared/zones.json` |
 | `dashboard/src/world.ts` | The whole 3D world, used by both pages |
-| `dashboard/src/daylight.ts`, `ground.ts`, `plants.ts` | Sun and sky, the ground, trees and hills |
+| `dashboard/src/daylight.ts`, `ground.ts`, `hills.ts` | Sun and sky, the ground, and hills far away |
 | `dashboard/src/drone-model.ts` | The drone's shape, from Adish's drawing |
 | `dashboard/src/drone.ts` | Moves the drone and draws its trail |
 | `dashboard/src/camera.ts` | The picture from the drone's camera |
@@ -110,6 +116,10 @@ It stands in for Sara's voice agent and never calls anyone. On the dashboard, ty
 | `dashboard/src/trigger.ts` | The alarm form |
 | `dashboard/src/call.ts` | Shows the phone call: its status and what was said |
 | `dashboard/src/main.ts` | The dashboard page |
+| `dashboard/src/panels.ts` | Drone health, flight, map, compass and stages |
+| `dashboard/src/shots.ts` | Decides which people and number plates are worth a photo |
+| `dashboard/src/photos.ts` | Takes the photos and shows them |
+| `dashboard/src/readings.ts` | Works out flying time left, distances and whether the drone is all right |
 | `dashboard/src/simulator.ts` | The simulator page |
 
 ## Fly without the API

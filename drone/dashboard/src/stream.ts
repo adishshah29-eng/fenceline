@@ -18,13 +18,15 @@ export interface Actor {
 }
 export interface Line { speaker: 'agent' | 'guard'; text: string }
 export type CallStatus = 'ringing' | 'answered' | 'ended' | 'failed' | 'no_answer'
-export type Message =
+export type Message = { at: string } & (
   | { type: 'state'; data: State }
   | { type: 'actors'; data: { actors: Actor[] } }
   | { type: 'warning'; data: { code: string; message: string } }
   | { type: 'transcript'; data: Line }
   | { type: 'call_status'; data: { status: CallStatus } }
+  | { type: 'arrived'; data: { zone: string } }
   | { type: 'session_ended'; data: object }
+)
 
 const API = import.meta.env.VITE_DRONE_API_URL || 'http://localhost:8001'
 const RETRY_AFTER = 1500 // milliseconds

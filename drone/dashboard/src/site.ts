@@ -4,7 +4,7 @@ import { CSS2DObject } from 'three/examples/jsm/renderers/CSS2DRenderer.js'
 import map from '../../../shared/zones.json'
 import { toThree } from './convert'
 import { buildGround, type Road } from './ground'
-import { buildPlants } from './plants'
+import { hills } from './hills'
 import { drawn, seeded } from './textures'
 
 const { x_min, x_max, y_min, y_max } = map.boundary
@@ -21,7 +21,7 @@ const ROADS: Road[] = [
   { from: [GATE.x, STORE_ROAD], to: [zones.cable_store.x, STORE_ROAD], half: 3, tracks: true },
   { from: [zones.cable_store.x - 7, zones.cable_store.y + 2], to: [zones.cable_store.x + 7, zones.cable_store.y + 2], half: 9, tracks: false },
   { from: [zones.control_room.x - 3, zones.control_room.y], to: [GATE.x, zones.control_room.y], half: 7.5, tracks: false },
-  { from: [0, 0], to: [0, 0.1], half: 7.5, tracks: false }, // around the home pad
+  { from: [0, 0], to: [0, 0.1], half: 5, tracks: false }, // around the home pad
 ]
 
 const paint = (color: number, more: THREE.MeshStandardMaterialParameters = {}) =>
@@ -290,8 +290,8 @@ function homePad(): THREE.Object3D {
     g.fillText('H', s / 2, s / 2 + 14)
   })
   const side = concrete
-  const pad = new THREE.Mesh(new THREE.BoxGeometry(8, 0.16, 8), [side, side, paint(0xffffff, { map: letter }), side, side, side])
-  pad.position.y = 0.08
+  const pad = new THREE.Mesh(new THREE.BoxGeometry(4, 0.1, 4), [side, side, paint(0xffffff, { map: letter }), side, side, side])
+  pad.position.y = -0.03 // almost level with the ground, so the drone stands on it
   pad.receiveShadow = true
   return pad
 }
@@ -330,9 +330,7 @@ function powerLine(): THREE.Object3D {
 
 /** Adds the site to the scene. Returns a function that marks which zone the drone is at. */
 export function buildSite(scene: THREE.Scene): (zone: string | null) => void {
-  const isFree = (x: number, y: number) =>
-    !(Math.abs(x - GATE.x) < 9 && y < 0) && !(Math.abs(y - SERVICE_GATE.y) < 9 && x > 0) && Math.abs(y - (y_max + 22)) > 6
-  scene.add(ground(), fence(), panels(), controlRoom(), cableStore(), homePad(), lamps(), powerLine(), buildPlants(isFree, { x: x_max, y: y_max }))
+  scene.add(ground(), fence(), panels(), controlRoom(), cableStore(), homePad(), lamps(), powerLine(), hills())
   // The site never moves, so work out where everything is only once.
   scene.traverse((thing) => {
     thing.updateMatrix()

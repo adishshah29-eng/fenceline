@@ -3,31 +3,11 @@ import * as THREE from 'three'
 import { headingToTurn, toThree } from './convert'
 import { buildDrone, HEIGHT, type Rotor } from './drone-model'
 import type { State } from './stream'
-import { drawn } from './textures'
 
-const SCALE = 6 // drawn bigger than life, or it would be a dot from across the site
-const MODEL_HALF_HEIGHT = HEIGHT / 2 // metres, before scaling
+const HALF_HEIGHT = HEIGHT / 2 // metres
 const UPDATE_SECONDS = 0.2 // the stream sends 5 updates a second
 const TRAIL_POINTS = 3000
 const UP = new THREE.Vector3(0, 1, 0)
-
-/** A soft ball of light that stays easy to see from across the site. */
-function beacon(color: string, size: number, x: number, up: number, z: number): THREE.Sprite {
-  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
-    map: drawn(64, (g, s) => {
-      const light = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2)
-      light.addColorStop(0, '#ffffff')
-      light.addColorStop(0.2, color)
-      light.addColorStop(1, 'transparent')
-      g.fillStyle = light
-      g.fillRect(0, 0, s, s)
-    }),
-    transparent: true, depthWrite: false, fog: false,
-  }))
-  sprite.scale.setScalar(size)
-  sprite.position.set(x, up, z)
-  return sprite
-}
 
 export class Drone {
   /** Where the drone is drawn. */
@@ -46,7 +26,6 @@ export class Drone {
 
   constructor(scene: THREE.Scene) {
     this.body.visible = false
-    this.body.add(beacon('#ffffff', 0.6, 0, 0.55, -1.8), beacon('#ff3b2d', 0.9, 0, 0.4, 4)) // white nose, red tail
     const points = new THREE.BufferGeometry()
     points.setAttribute('position', new THREE.BufferAttribute(new Float32Array(TRAIL_POINTS * 3), 3))
     points.setDrawRange(0, 0)
@@ -54,13 +33,10 @@ export class Drone {
     this.trail.frustumCulled = false
     scene.add(this.body, this.trail)
     const { model, rotors, blur } = buildDrone()
-    model.position.y = -MODEL_HALF_HEIGHT
+    model.position.y = -HALF_HEIGHT
     this.rotors = rotors
     this.blur = blur
-    const scaled = new THREE.Group()
-    scaled.add(model)
-    scaled.scale.setScalar(SCALE)
-    this.body.add(scaled)
+    this.body.add(model)
   }
 
   /** Everything that belongs to the drone, to leave out of its own camera picture. */
@@ -80,7 +56,7 @@ export class Drone {
 
   update(state: State): void {
     const { x, y, altitude } = state.position
-    this.to.set(...toThree(x, y, altitude + MODEL_HALF_HEIGHT * SCALE)) // lifted so it stands on the ground when landed
+    this.to.set(...toThree(x, y, altitude + HALF_HEIGHT)) // lifted so it stands on the ground when landed
     if (!this.state) this.body.position.copy(this.to)
     this.from.copy(this.body.position)
     this.progress = 0

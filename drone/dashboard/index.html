@@ -4,6 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Fenceline dashboard</title>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap" />
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
@@ -11,6 +12,7 @@
     <header>
       <h1>Fenceline</h1>
       <span class="simulated">Simulated</span>
+      <a id="to-simulator" href="simulator.html" target="_blank">Open simulator</a>
     </header>
 
     <form id="trigger" novalidate hidden>
@@ -35,30 +37,110 @@
     </form>
 
     <main id="live" hidden>
-      <section id="status" aria-label="Drone status">
-        <p id="mode" aria-live="polite">Connecting</p>
+      <section id="health" class="panel" aria-label="Drone health">
+        <h2>Drone health <span id="overall" class="level" role="status">Connecting</span></h2>
+        <div class="gauges">
+          <svg viewBox="0 0 100 100" aria-hidden="true">
+            <circle cx="50" cy="50" r="42" class="track" />
+            <circle cx="50" cy="50" r="42" id="ring" transform="rotate(-90 50 50)" />
+            <!-- Battery level where the drone turns back: 20 percent -->
+            <path d="M50 3v10" class="reserve" transform="rotate(72 50 50)" />
+          </svg>
+          <p class="charge"><b id="battery">-</b>Battery</p>
+          <img src="/drone.png" class="top-view" alt="" width="280" height="263" />
+        </div>
         <dl>
-          <dt>Place</dt><dd id="place">-</dd>
-          <dt>Height</dt><dd id="height">-</dd>
-          <dt>Speed</dt><dd id="speed">-</dd>
-          <dt>Battery</dt><dd id="battery">-</dd>
+          <dt>Flying time left</dt><dd id="left" class="level">-</dd>
+          <dt>Connection</dt><dd id="signal" class="level">-</dd>
+          <dt>Nearest person</dt><dd id="person" class="level">-</dd>
+          <dt>Site boundary</dt><dd id="edge" class="level">-</dd>
         </dl>
       </section>
-      <section id="camera" aria-label="Drone camera">
-        <p>Drone camera</p>
-        <div id="picture"><span id="no-picture">Starts after takeoff</span></div>
+
+      <section id="camera" class="panel" aria-label="Drone camera">
+        <h2>What the drone sees <button id="bigger">Make bigger</button></h2>
+        <div id="picture"><span id="no-picture">The camera starts after takeoff</span></div>
       </section>
-      <section id="call" aria-label="Phone call" hidden>
-        <p id="call-status">Phone call</p>
-        <ol id="lines" role="log" tabindex="0" aria-label="What was said"></ol>
+
+      <section id="photos" class="panel" aria-label="Photos the drone took">
+        <h2>Photos <span id="photo-count"></span></h2>
+        <p id="no-photos">The drone photographs people and number plates once it's close enough.</p>
+        <ul id="photo-list"></ul>
       </section>
-      <nav aria-label="Camera">
-        <button id="overview" aria-pressed="true">Whole site</button>
-        <button id="follow" aria-pressed="false">Follow drone</button>
-        <a id="to-simulator" href="simulator.html" target="_blank">Open simulator</a>
-        <a id="again" href="./" hidden>New alarm</a>
-      </nav>
+
+      <div id="dials">
+        <svg viewBox="0 0 62 150" class="tape" aria-hidden="true">
+          <g id="tape" transform="translate(0 9)"></g>
+          <g transform="translate(0 9)"><g id="tape-now"><path d="M55 0l7-5v10Z" /></g></g>
+        </svg>
+        <p id="tape-text" aria-hidden="true">-</p>
+        <svg viewBox="0 0 120 120" class="compass" aria-hidden="true">
+          <circle cx="60" cy="60" r="56" />
+          <text x="60" y="22">N</text><text x="104" y="65">E</text><text x="60" y="108">S</text><text x="16" y="65">W</text>
+          <path id="needle" d="M60 28L70 76L60 69L50 76Z" />
+        </svg>
+      </div>
+
+      <div id="desk">
+        <div id="bar">
+          <nav aria-label="Choose the view">
+            <button id="follow" aria-pressed="true">Follow drone</button>
+            <button id="overview" aria-pressed="false">Whole site</button>
+          </nav>
+          <ol id="stages" aria-label="Stages of this alarm"></ol>
+          <a id="again" href="./" hidden>New alarm</a>
+        </div>
+
+        <section id="flight" class="panel" aria-label="Flight">
+          <div>
+            <h2 id="mode" aria-live="polite">Connecting</h2>
+            <p id="place">Waiting for the drone</p>
+            <dl>
+              <div><dt>Height</dt><dd id="height">-</dd></div>
+              <div><dt>Speed</dt><dd id="speed">-</dd></div>
+              <div><dt>From home</dt><dd id="home">-</dd></div>
+              <div><dt>Facing</dt><dd id="facing">-</dd></div>
+            </dl>
+          </div>
+          <svg id="map" viewBox="-104 -79 208 158" role="img" aria-label="Map of the site with the drone on it. North is up">
+            <g id="map-site"></g>
+            <g id="map-actors"></g>
+            <g id="map-drone"><path d="M0 0L-30-34A45 45 0 0 1 30-34Z" class="sight" /><path d="M0-9L6 7L0 3L-6 7Z" class="arrow" /></g>
+          </svg>
+        </section>
+
+        <section id="call" class="panel" aria-label="Phone call">
+          <header>
+            <h2>Live call</h2>
+            <p id="call-state"><i></i><span id="call-status" role="status">Starting the call</span><span id="call-length"></span></p>
+          </header>
+          <div id="chat">
+            <p id="empty">Your phone will ring in a moment.</p>
+            <ol id="lines" role="log" tabindex="0" aria-label="What was said"></ol>
+          </div>
+          <aside>
+            <h3>Say things like</h3>
+            <ul>
+              <li>What can you see?</li>
+              <li>Get closer.</li>
+              <li>Move back.</li>
+              <li id="say-follow" hidden>Follow the truck.</li>
+              <li>Go to the main gate.</li>
+              <li>Hold there.</li>
+              <li>Come home.</li>
+            </ul>
+          </aside>
+        </section>
+      </div>
     </main>
+    <dialog id="viewer" aria-labelledby="photo-title">
+      <img id="photo" alt="" />
+      <div>
+        <p><b id="photo-title"></b><span id="photo-note"></span></p>
+        <a id="save-photo">Save photo</a>
+        <button id="close-photo">Close</button>
+      </div>
+    </dialog>
     <p id="notice" role="status" hidden></p>
     <script type="module" src="/src/main.ts"></script>
   </body>

@@ -1,10 +1,11 @@
 // The people, animals and vehicles. They are drawn even when the drone can't see them.
 import * as THREE from 'three'
+import { CSS2DObject } from 'three/examples/jsm/renderers/CSS2DRenderer.js'
 import { headingToTurn, toThree } from './convert'
 import type { Actor } from './stream'
+import { drawn } from './textures'
 
 const UPDATE_SECONDS = 0.2 // the stream sends 5 updates a second
-const PERSON_SCALE = 1.5 // a little bigger than life, to be visible from across the site
 const WHEEL = 0.46
 
 const paint = (color: number, roughness = 0.85, metalness = 0) => new THREE.MeshStandardMaterial({ color, roughness, metalness })
@@ -67,7 +68,6 @@ function person(number: number): Model {
   group.add(left, right, leftArm, rightArm, chest, top, head, cable,
     part(new THREE.CylinderGeometry(0.055, 0.065, 0.12, 10), skin, [0, 1.56, 0]),
     part(new THREE.CylinderGeometry(0.17, 0.165, 0.16, 14), trousers, [0, 0.95, 0]))
-  group.scale.setScalar(PERSON_SCALE)
   return {
     group, cable, wheels: [],
     limbs: [
@@ -82,6 +82,29 @@ function sideView(points: [number, number][], width: number, bevel = 0.05): THRE
   const shape = new THREE.Shape(points.map(([z, y]) => new THREE.Vector2(z, y)))
   const solid = new THREE.ExtrudeGeometry(shape, { depth: width - bevel * 2, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 3 })
   return solid.translate(0, 0, -width / 2 + bevel).rotateY(-Math.PI / 2)
+}
+
+/** Made up: no real place in India uses the code GJ 00, so this can't be anyone's truck. */
+export const PLATE = 'GJ 00 FL 2027'
+export const PLATE_AT = { up: 0.84, rear: 3.27, front: -3.28 } // metres from the middle of the truck
+
+function plate(): THREE.Material {
+  const picture = drawn(512, (g, s) => {
+    g.fillStyle = '#f2c230' // yellow, as on lorries in India
+    g.fillRect(0, 0, s, s)
+    g.strokeStyle = g.fillStyle = '#121212'
+    g.lineWidth = 12
+    g.strokeRect(14, 14, s - 28, s - 28)
+    g.textAlign = 'center'
+    g.textBaseline = 'middle'
+    g.setTransform(1, 0, 0, 1.55, 0, 0) // the plate is wider than high, so stretch the letters here
+    g.font = 'bold 112px Arial, sans-serif'
+    g.fillText(PLATE.slice(0, 8), s / 2, s * 0.18)
+    g.font = 'bold 150px Arial, sans-serif'
+    g.fillText(PLATE.slice(9), s / 2, s * 0.46)
+  })
+  // Number plates throw light back, so they stay readable in the shade.
+  return new THREE.MeshStandardMaterial({ roughness: 0.5, map: picture, emissive: 0xffffff, emissiveMap: picture, emissiveIntensity: 0.45 })
 }
 
 function truck(): Model {
@@ -114,6 +137,13 @@ function truck(): Model {
   for (const [x, z] of [[-0.4, 0.2], [0.42, 0.9], [-0.35, 1.9]] as const) for (const up of [0, 0.12]) {
     group.add(part(new THREE.TorusGeometry(0.42, 0.075, 8, 28), paint(up ? 0xd9661f : 0x25282a, 0.45), [x, 1.14 + up, z], [Math.PI / 2, 0, 0]))
   }
+  const number = plate()
+  for (const [z, turn] of [[PLATE_AT.rear, 0], [PLATE_AT.front, Math.PI]] as const) {
+    group.add(
+      part(new THREE.BoxGeometry(0.4, 0.26, 0.03), dark, [0, PLATE_AT.up, z - Math.sign(z) * 0.02]),
+      part(new THREE.PlaneGeometry(0.34, 0.22), number, [0, PLATE_AT.up, z], [0, turn, 0]),
+    )
+  }
   const wheels = [-1, 1].flatMap((x) => [-2.15, 2].map((z) => {
     const lie: Place = [0, 0, Math.PI / 2]
     const nuts = [0, 1, 2, 3, 4].map((i) => part(new THREE.BoxGeometry(0.03, 0.06, 0.06), dark, [x * 0.17, Math.cos(i * 1.257) * 0.14, Math.sin(i * 1.257) * 0.14]))
@@ -144,7 +174,6 @@ function dog(): Model {
     part(new THREE.ConeGeometry(0.04, 0.13, 8), darkFur, [-0.07, 0.94, -0.44], [0, 0, 0.25]),
     part(new THREE.ConeGeometry(0.04, 0.13, 8), darkFur, [0.07, 0.94, -0.44], [0, 0, -0.25]),
     part(capsule(0.025, 0.3), darkFur, [0, 0.72, 0.5], [0.8, 0, 0]))
-  group.scale.setScalar(2) // a dog of its real size would be hard to find
   return { group, wheels: [], limbs: legs.map((at, i) => ({ at, side: i < 2 ? 1 : -1, far: 0.5 })) }
 }
 
@@ -155,9 +184,24 @@ function plainBox(): Model {
   return { group, limbs: [], wheels: [] }
 }
 
+/** The frame and words around something on screen. `size` is how much of the world the frame covers, in metres. */
+const FRAMES: Record<Actor['type'], { size: number; up: number }> = {
+  person: { size: 2.5, up: 0.95 }, truck: { size: 7.5, up: 1.3 }, car: { size: 5, up: 1 }, dog: { size: 1.8, up: 0.45 },
+}
+interface Mark { label: CSS2DObject; box: HTMLElement; words: HTMLElement; type: Actor['type'] }
+
+function mark(type: Actor['type']): Mark {
+  const [box, words] = [document.createElement('div'), document.createElement('span')]
+  box.className = `mark ${type}`
+  box.append(words)
+  const label = new CSS2DObject(box)
+  label.position.y = FRAMES[type].up
+  return { label, box, words, type }
+}
+
 const MODELS: Partial<Record<Actor['type'], (number: number) => Model>> = { person, truck, dog }
 
-interface Shown extends Model { from: THREE.Vector3; to: THREE.Vector3; turn: THREE.Quaternion; progress: number; step: number; carrying: boolean }
+interface Shown extends Model { from: THREE.Vector3; to: THREE.Vector3; turn: THREE.Quaternion; progress: number; step: number; carrying: boolean; mark: Mark }
 
 export class Actors {
   private shown = new Map<string, Shown>()
@@ -170,7 +214,8 @@ export class Actors {
       const place = new THREE.Vector3(...toThree(actor.x, actor.y, 0))
       if (!it) {
         const model = (MODELS[actor.type] ?? plainBox)(this.shown.size)
-        it = { ...model, from: place.clone(), to: place, turn: new THREE.Quaternion(), progress: 1, step: 0, carrying: false }
+        it = { ...model, from: place.clone(), to: place, turn: new THREE.Quaternion(), progress: 1, step: 0, carrying: false, mark: mark(actor.type) }
+        it.group.add(it.mark.label)
         it.group.position.copy(place)
         this.shown.set(actor.target_id, it)
         this.scene.add(it.group)
@@ -179,13 +224,51 @@ export class Actors {
       it.to.copy(place)
       it.progress = 0
       it.turn.setFromAxisAngle(new THREE.Vector3(0, 1, 0), headingToTurn(actor.heading))
+      const activity = actor.activity === 'unknown' ? '' : actor.activity
+      const words = actor.type[0]!.toUpperCase() + actor.type.slice(1) + (activity && `, ${activity}`)
+      if (it.mark.words.textContent !== words) it.mark.words.textContent = words
       it.carrying = actor.activity === 'carrying cable'
       if (it.cable) it.cable.visible = it.carrying
     }
     for (const [id, it] of this.shown) {
       if (actors.some((actor) => actor.target_id === id)) continue
+      it.group.remove(it.mark.label) // also takes the words off the page
       this.scene.remove(it.group)
       this.shown.delete(id)
+    }
+  }
+
+  /** Where a point on someone or something is right now, in the 3D world. Null if it's gone. */
+  pointOn(id: string, x: number, up: number, z: number): THREE.Vector3 | null {
+    const it = this.shown.get(id)
+    it?.group.updateMatrixWorld()
+    return it ? it.group.localToWorld(new THREE.Vector3(x, up, z)) : null
+  }
+
+  /** True if someone or something else is in the way of a photo. */
+  blocked(id: string, from: THREE.Vector3, to: THREE.Vector3): boolean {
+    const others = [...this.shown].filter(([other]) => other !== id).map(([, it]) => it.group)
+    const ray = new THREE.Raycaster(from, to.clone().sub(from).normalize(), 0, from.distanceTo(to))
+    return ray.intersectObjects(others).some((hit) => hit.object instanceof THREE.Mesh)
+  }
+
+  /** Fit each frame to its size on screen, and stack the words so they never cover each other. */
+  placeMarks(camera: THREE.PerspectiveCamera, width: number, height: number): void {
+    const taken: { x: number; y: number; half: number }[] = []
+    const place = new THREE.Vector3()
+    for (const { mark: { label, box, words, type } } of this.shown.values()) {
+      label.getWorldPosition(place)
+      const far = place.distanceTo(camera.position)
+      const size = Math.max(22, (FRAMES[type].size * height) / (2 * far * Math.tan((camera.fov * Math.PI) / 360)))
+      box.style.width = box.style.height = `${size.toFixed(0)}px`
+      place.project(camera)
+      const [x, middle] = [((place.x + 1) / 2) * width, ((1 - place.y) / 2) * height]
+      const half = (words.textContent?.length ?? 0) * 3.8 + 12
+      const way = type === 'person' ? -1 : 1 // people have their words above, vehicles and dogs below
+      let y = middle + way * (size / 2 + 18)
+      while (taken.some((other) => Math.abs(other.x - x) < other.half + half && Math.abs(other.y - y) < 27)) y += way * 28
+      taken.push({ x, y, half })
+      words.style.translate = `-50% calc(-50% + ${(y - middle).toFixed(0)}px)`
     }
   }
 

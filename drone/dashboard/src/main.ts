@@ -1,45 +1,56 @@
-// The live view. It shows what the stream says and decides nothing itself.
-import { addLine, clearCall, showStatus } from './call'
-import { byId, MODES, notice, session, token } from './session'
+// The dashboard. It shows what the stream says and decides nothing itself.
+import { addEvent, addLine, clearCall, showStatus } from './call'
+import { restorePhotos, takePhotos } from './photos'
+import { sessionEnded, showActors, showArrived, showState, startHealth } from './panels'
+import { byId, notice, session, token } from './session'
 import { zoneName } from './site'
 import { watch, type State } from './stream'
 import { showTrigger } from './trigger'
-import { World } from './world'
-
-const LOW_BATTERY = 20
+import { World, type View } from './world'
 
 const world = new World(byId('view'), byId('picture'))
 
-function useCamera(follow: boolean): void {
-  world.look(follow ? 'behind' : 'site')
-  byId('follow').setAttribute('aria-pressed', String(follow))
-  byId('overview').setAttribute('aria-pressed', String(!follow))
+const views: Partial<Record<View, string>> = { behind: 'follow', site: 'overview' }
+function choose(view: View): void {
+  world.look(view)
+  for (const [name, id] of Object.entries(views)) byId(id).setAttribute('aria-pressed', String(name === view))
 }
-byId('follow').onclick = () => useCamera(true)
-byId('overview').onclick = () => useCamera(false)
+byId('follow').onclick = () => choose('behind')
+byId('overview').onclick = () => choose('site')
 
-function show(state: State): void {
-  world.update(state)
-  byId('no-picture').hidden = state.position.altitude > 1
-  if (byId('mode').textContent !== MODES[state.mode]) byId('mode').textContent = MODES[state.mode]
-  byId('place').textContent = zoneName(state.zone)
-  byId('height').textContent = `${state.position.altitude.toFixed(0)} m`
-  byId('speed').textContent = `${state.speed.toFixed(0)} m/s`
-  byId('battery').textContent = `${state.battery}%`
-  byId('battery').classList.toggle('low', state.battery <= LOW_BATTERY)
+byId('bigger').onclick = () => {
+  const big = document.body.classList.toggle('big-camera')
+  byId('bigger').textContent = big ? 'Make smaller' : 'Make bigger'
 }
 
 if (session && token) {
   byId('live').hidden = false
   ;(byId('to-simulator') as HTMLAnchorElement).href = `simulator.html${location.hash}`
+  startHealth()
+  restorePhotos()
+  let state: State | null = null
+  let started = false
   watch(session, token, clearCall, (message) => {
-    if (message.type === 'state') show(message.data)
-    else if (message.type === 'actors') world.updateActors(message.data.actors)
-    else if (message.type === 'warning') notice(message.data.message)
-    else if (message.type === 'transcript') addLine(message.data)
-    else if (message.type === 'call_status') showStatus(message.data.status)
+    if (message.type === 'state') {
+      state = message.data
+      world.update(state)
+      showState(message.data)
+      if (!started) choose('behind') // once we know where the drone is
+      started = true
+    } else if (message.type === 'actors') {
+      world.updateActors(message.data.actors)
+      showActors(message.data.actors)
+      if (state) void takePhotos(world, state, message.data.actors)
+    } else if (message.type === 'arrived') {
+      showArrived()
+      addEvent(`The drone reached the ${zoneName(message.data.zone)}`)
+    } else if (message.type === 'warning') {
+      notice(message.data.message)
+      addEvent(message.data.message)
+    } else if (message.type === 'transcript') addLine(message.data, message.at)
+    else if (message.type === 'call_status') showStatus(message.data.status, message.at)
     else if (message.type === 'session_ended') {
-      byId('mode').textContent = 'Session ended'
+      sessionEnded()
       byId('again').hidden = false
     }
   }, notice)

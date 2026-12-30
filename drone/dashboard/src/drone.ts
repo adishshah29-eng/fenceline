@@ -102,6 +102,11 @@ export class Drone {
       })
   }
 
+  /** Which way it faces, as a turn around the y axis. */
+  get facing(): number {
+    return this.state ? headingToTurn(this.state.heading) : 0
+  }
+
   update(state: State): void {
     const { x, y, altitude } = state.position
     this.to.set(...toThree(x, y, altitude + MODEL_HALF_HEIGHT * SCALE)) // lifted so it stands on the ground when landed
@@ -132,7 +137,9 @@ export class Drone {
     const p = this.body.position
     this.light.intensity = flying ? 260 : 0
     this.light.position.copy(p)
-    this.light.target.position.set(p.x, 0, p.z)
+    // It lights what the camera looks at: ahead of the nose, as far away as the drone is high.
+    const ahead = new THREE.Vector3(0, 0, -p.y).applyAxisAngle(UP, headingToTurn(this.state.heading))
+    this.light.target.position.set(p.x + ahead.x, 0, p.z + ahead.z)
     if (flying) this.extendTrail(p)
   }
 

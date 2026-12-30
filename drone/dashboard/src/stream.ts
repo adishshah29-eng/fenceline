@@ -8,8 +8,17 @@ export interface State {
   battery: number
   zone: string | null
 }
+export interface Actor {
+  target_id: string
+  type: 'person' | 'truck' | 'car' | 'dog'
+  x: number
+  y: number
+  heading: number
+  activity: string
+}
 export type Message =
   | { type: 'state'; data: State }
+  | { type: 'actors'; data: { actors: Actor[] } }
   | { type: 'warning'; data: { code: string; message: string } }
   | { type: 'session_ended'; data: object }
 

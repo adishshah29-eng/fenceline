@@ -35,6 +35,7 @@
   <div>
     <section><h2>Site from above</h2><svg id="map" viewBox="-110 -85 220 170" role="img" aria-label="Map of the site with the drone"></svg></section>
     <section><h2>State</h2><dl id="state"></dl></section>
+    <section><h2>What the drone sees</h2><dl id="scene"></dl></section>
   </div>
 </main>
 <script>
@@ -112,6 +113,8 @@ setInterval(async () => {
     const rows = { Mode: s.mode, Zone: s.zone ?? 'between zones', Position: `${x} east, ${y} north`,
       Height: `${altitude} m`, Speed: `${s.speed} m/s`, Battery: `${s.battery}%` }
     $('state').innerHTML = Object.entries(rows).map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')
+    const { objects } = await api('GET', `/${asked}/scene`)
+    $('scene').innerHTML = objects.map((o) => `<dt>${o.target_id}</dt><dd>${o.activity}, ${o.distance} m</dd>`).join('') || '<dt>Nothing</dt>'
   } catch (error) {
     if (session !== asked) return
     log(error.message)

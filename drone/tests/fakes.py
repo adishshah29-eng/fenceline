@@ -1,4 +1,5 @@
 """A pretend drone, so tests run without the simulator."""
+import math
 import queue
 from types import SimpleNamespace
 
@@ -22,6 +23,8 @@ class FakeDrone:
         self.mode, self.armed, self.moves, self.alive = "STABILIZE", False, True, True
         self.position = (0.0, 0.0, 0.0)
         self.battery = 90
+        self.heading = 0
+        self.speed = 0.0
         self.params = {}
 
     def say(self, kind, **fields):
@@ -32,6 +35,7 @@ class FakeDrone:
         x, y, z = self.position
         self.say("LOCAL_POSITION_NED", x=x, y=y, z=z)
         self.say("EXTENDED_SYS_STATE", landed_state=1 if z > -0.5 else 2)
+        self.say("VFR_HUD", heading=self.heading, groundspeed=self.speed)
         self.say("SYS_STATUS", battery_remaining=self.battery)
 
     def recv_match(self, blocking, timeout):
@@ -74,3 +78,5 @@ class FakeDrone:
         self.targets.append((x, y, z, mask))
         if self.moves:
             self.position = (x, y, z)
+            if not mask & mav.POSITION_TARGET_TYPEMASK_YAW_IGNORE:
+                self.heading = round(math.degrees(rest[6]))

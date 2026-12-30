@@ -10,12 +10,18 @@ from functools import partial
 
 from .errors import Refusal
 from .mavlink.link import DroneError, DroneLink, Replaced
-from .safety import battery_is_low, check_command, check_target
+from .safety import (battery_is_low, check_command, check_target, distance_to_people, stop_at_boundary,
+                     stop_before_people, way_past_people)
+from .world.camera import look
+from .world.scene import SCENES, bearing
 
 log = logging.getLogger("fenceline.session")
 
-ALARM_ZONES = {"cable_theft": "north_fence"}
 NEAR_ZONE = 24.5  # metres. The drone counts as "at" a zone while it watches from this close
+WATCHING_ZONE = 45  # metres. The same, after it stopped short of the zone because people are there
+WATCH_FROM = 25  # metres from people when it arrives, which leaves room to be asked closer
+STEP = 5  # metres for each "closer" or "farther"
+SPARE = 1  # metres kept on top of the closest distance, because the drone never stops exactly on the spot
 LOW_BATTERY_HOLD = 30  # seconds the guard can still hold the drone once the battery is low
 
 CheckTarget = Callable[[float, float, float], None]
@@ -29,12 +35,13 @@ def now() -> str:
 
 class Session:
     def __init__(self, scenario: str, site: dict, open_drone: OpenDrone) -> None:
-        if scenario not in ALARM_ZONES:
+        if scenario not in SCENES:
             raise Refusal(422, "invalid_command", f"The scenario {scenario} isn't ready yet.")
         self.id = f"ses_{secrets.token_hex(8)}"
         self.view_token = f"vt_{secrets.token_hex(16)}"
         self.scenario = scenario
-        self.alarm_zone = ALARM_ZONES[scenario]
+        self._scene = SCENES[scenario]()
+        self.alarm_zone = self._scene.alarm_zone
         self.started = time.monotonic()
         self.messages: list[dict] = []  # what the live stream sends, in order
         self._site = site
@@ -42,11 +49,12 @@ class Session:
         self._activity = "starting"
         self._answers: dict[str, Refusal | None] = {}  # command_id: its first answer. None means accepted
         self._hold_until = 0.0
+        self._watching: str | None = None  # the zone it arrived at last
         self._battery_warned = False
         self._broken = False
         self._ready = threading.Event()
         self._closed = threading.Event()
-        self._link, self._stop_drone = open_drone(partial(check_target, site))
+        self._link, self._stop_drone = open_drone(partial(check_target, site, people=self._scene.people))
         order = self._link.new_order()
         self._thread(self._start_drone)
         self._thread(self._run, order, None, "go_to_zone", {"zone": self.alarm_zone})
@@ -88,6 +96,14 @@ class Session:
             "updated_at": now(),
         }
 
+    def scene(self) -> dict:
+        """What the drone can see right now."""
+        return {"session_id": self.id, "source": "simulator", "objects": self._in_view(), "updated_at": now()}
+
+    def actors(self) -> list[dict]:
+        """Everyone and everything, seen or not. Only for drawing."""
+        return [vars(actor) for actor in self._scene.actors(self._seconds())]
+
     def close(self) -> None:
         self._closed.set()
         self._emit("session_ended", {})
@@ -105,8 +121,8 @@ class Session:
             raise Refusal(422, "unknown_zone", f"There is no such zone. The zones are: {names}.")
         if action == "follow_target":  # D13
             raise Refusal(404, "target_not_found", "The drone can't see that person or vehicle.")
-        if action == "adjust_distance":  # D10
-            raise Refusal(422, "invalid_command", "There is nobody in view to move closer to or away from.")
+        if action == "adjust_distance" and not self._in_view():
+            raise Refusal(404, "target_not_found", "There is nobody in view to move closer to or away from.")
         if action != "hold_position" and self.state()["mode"] == "error":
             raise Refusal(503, "drone_unavailable", "The drone can't fly right now.")
 
@@ -145,6 +161,8 @@ class Session:
                     raise DroneError("The drone didn't start")
                 if action == "go_to_zone":
                     self._fly_to_zone(order, params["zone"])
+                elif action == "adjust_distance":
+                    self._adjust_distance(order, params["direction"])
                 else:
                     self._return_home(order)
         except Replaced:
@@ -173,10 +191,45 @@ class Session:
         elif t.up < limits["min_altitude"]:  # stopped while climbing or landing: get to a safe height first
             self._now(order, "taking_off")
             self._link.go_to(t.east, t.north, up, order)
-        self._now(order, "flying")
-        self._link.go_to(zone["x"], zone["y"], up, order)
-        self._now(order, "holding")
+        self._now(order, "flying", watching=None)
+        start, end = self._position(), (zone["x"], zone["y"])
+        people = self._scene.people
+        occupied = distance_to_people(people, *end) < WATCH_FROM
+        if occupied:
+            stop = stop_before_people(people, start, end, WATCH_FROM)
+            self._link.go_to(*stop, up, order, heading=bearing(stop, self._middle_of_scene()))
+        else:
+            way = way_past_people(self._site, people, self._middle_of_scene(), start, end, self._closest())
+            if way is None:
+                raise Refusal(409, "drone_unavailable", "There are people in the way of that flight.")
+            for stop in way:
+                self._link.go_to(*stop, up, order)
+        self._now(order, "holding", watching=name)
         self._emit("arrived", {"zone": name})
+
+    def _adjust_distance(self, order: int, direction: str) -> None:
+        """One step towards or away from the nearest person in view."""
+        if (self._link.telemetry.speed or 0) > 0.5:  # stop first, or its speed would carry it past the step
+            self._link.hold(order)
+            self._link.wait_until_still(order)
+        in_view = self._in_view()
+        if not in_view:
+            raise Refusal(404, "target_lost", "There is nobody in view any more.")
+        nearest = next((thing for thing in in_view if thing["type"] == "person"), in_view[0])
+        them = next((a["x"], a["y"]) for a in self.actors() if a["target_id"] == nearest["target_id"])
+        start = self._position()
+        far = math.dist(start, them) or 1
+        step = STEP / far if direction == "closer" else -STEP / far
+        wanted = (start[0] + (them[0] - start[0]) * step, start[1] + (them[1] - start[1]) * step)
+        inside = stop_at_boundary(self._site, start, wanted)
+        stop = stop_before_people(self._scene.people, start, inside, self._closest())
+        if stop != start:
+            self._now(order, "flying")
+            self._link.go_to(*stop, self._site["limits"]["default_altitude"], order, within=0.7,
+                             heading=bearing(stop, self._middle_of_scene()))
+        self._now(order, "holding")
+        if inside != wanted:
+            self._emit("warning", {"code": "boundary_reached", "message": "That's the edge of the site."})
 
     def _hold(self, order: int) -> None:
         t = self._link.telemetry
@@ -189,7 +242,7 @@ class Session:
     def _return_home(self, order: int) -> None:
         t = self._link.telemetry
         if t.armed or t.landed is False:
-            self._now(order, "returning")
+            self._now(order, "returning", watching=None)
             self._link.return_home(order)
         self._now(order, "landed")
 
@@ -216,17 +269,42 @@ class Session:
 
     # ---- small helpers ----
 
-    def _now(self, order: int, activity: str) -> None:
+    def _seconds(self) -> float:
+        return time.monotonic() - self.started
+
+    def _position(self) -> tuple[float, float]:
+        t = self._link.telemetry
+        return t.east or 0.0, t.north or 0.0
+
+    def _closest(self) -> float:
+        return self._site["limits"]["min_distance_from_people"] + SPARE
+
+    def _middle_of_scene(self) -> tuple[float, float]:
+        actors = self._scene.actors(self._seconds())
+        return sum(a.x for a in actors) / len(actors), sum(a.y for a in actors) / len(actors)
+
+    def _in_view(self) -> list[dict]:
+        t = self._link.telemetry
+        if t.landed is not False or not self._link.connected:
+            return []
+        return look(self._scene.actors(self._seconds()), *self._position(), t.heading or 0)
+
+    def _now(self, order: int, activity: str, **also) -> None:
         """Say what the drone is doing, unless a newer order has taken over."""
         with self._lock:
             if not self._link.is_newest(order):
                 raise Replaced("A newer order took over")
             self._activity = activity
+            if "watching" in also:
+                self._watching = also["watching"]
 
     def _emit(self, kind: str, data: dict) -> None:
         self.messages.append({"type": kind, "at": now(), "data": data})
 
     def _zone_at(self, x: float, y: float) -> str | None:
         zones = self._site["zones"]
+        watching = self._watching
+        if watching and math.dist((x, y), (zones[watching]["x"], zones[watching]["y"])) <= WATCHING_ZONE:
+            return watching
         name = min(zones, key=lambda n: math.dist((x, y), (zones[n]["x"], zones[n]["y"])))
         return name if math.dist((x, y), (zones[name]["x"], zones[name]["y"])) <= NEAR_ZONE else None

@@ -23,6 +23,7 @@ from .convert import ned_to_site, site_to_ned
 mav = mavutil.mavlink
 MODE_NUMBERS = {name: number for number, name in mavutil.mode_mapping_acm.items()}
 POSITION_ONLY = 3576
+POSITION_AND_HEADING = 2552
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
 LINK_LOST_AFTER = 3.0  # seconds without a heartbeat
 # Message id: how many times a second we want it
@@ -151,8 +152,8 @@ class DroneLink:
         self._wait(lambda t: t.up >= up - 1, timeout, f"the climb to {up:g} m", order)
 
     def go_to(self, east: float, north: float, up: float, order: int | None = None,
-              timeout: float = 90, within: float = 1.5) -> None:
-        """Fly in a straight line and wait until the drone is there."""
+              timeout: float = 90, within: float = 1.5, heading: float | None = None) -> None:
+        """Fly in a straight line and wait until the drone is there. `heading`: which way to face."""
         order = order or self.new_order()
         self._check_target(east, north, up)
         if self.telemetry.landed is not False:
@@ -161,14 +162,17 @@ class DroneLink:
             self._set_mode("GUIDED", order)
         self._send(order, lambda m: m.set_position_target_local_ned_send(
             0, self._conn.target_system, self._conn.target_component,
-            mav.MAV_FRAME_LOCAL_NED, POSITION_ONLY, *site_to_ned(east, north, up),
-            0, 0, 0, 0, 0, 0, 0, 0))
+            mav.MAV_FRAME_LOCAL_NED, POSITION_ONLY if heading is None else POSITION_AND_HEADING,
+            *site_to_ned(east, north, up), 0, 0, 0, 0, 0, 0, math.radians(heading or 0), 0))
         self._wait(lambda t: math.dist((t.east, t.north, t.up), (east, north, up)) <= within,
                    timeout, f"arrival at ({east:g}, {north:g})", order)
 
     def hold(self, order: int | None = None) -> None:
         """Stop and hover now. Cancels whatever else was going on."""
         self._set_mode("BRAKE", order or self.new_order())
+
+    def wait_until_still(self, order: int, timeout: float = 20) -> None:
+        self._wait(lambda t: (t.speed or 0) < 0.5, timeout, "the drone to stop", order)
 
     def return_home(self, order: int | None = None, timeout: float = 180) -> None:
         """Fly home, land and wait until the motors stop."""

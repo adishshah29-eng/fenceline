@@ -141,6 +141,10 @@ def create_app(api_key: str, open_drone: OpenDrone = open_simulated_drone, site:
     def state(session_id: str):
         return sessions.get(session_id).state()
 
+    @v1.get("/sessions/{session_id}/scene")
+    def scene(session_id: str):
+        return sessions.get(session_id).scene()
+
     @v1.post("/sessions/{session_id}/commands", status_code=202)
     def command(session_id: str, body: Command):
         sessions.get(session_id).execute(body.command_id, body.action, body.params, body.confirmed)
@@ -170,6 +174,7 @@ def create_app(api_key: str, open_drone: OpenDrone = open_simulated_drone, site:
                         await socket.close()
                         return
                 await socket.send_json({"type": "state", "at": now(), "data": session.state()})
+                await socket.send_json({"type": "actors", "at": now(), "data": {"actors": session.actors()}})
                 await asyncio.sleep(STREAM_EVERY)
         except (WebSocketDisconnect, RuntimeError):
             pass  # the viewer left

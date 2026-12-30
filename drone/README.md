@@ -46,7 +46,7 @@ Run these in the `drone` folder.
 
 Then open http://localhost:8001/test for a page with one button per command. It asks for the `DRONE_API_KEY` from your `.env`. Stop the server with Ctrl+C, which also stops the simulator.
 
-"Get closer", "Move back" and "Follow truck" are refused for now. They arrive with tasks D10 and D13.
+"Follow truck" is refused for now. It arrives with task D13.
 
 | File | What it does |
 |---|---|
@@ -54,6 +54,14 @@ Then open http://localhost:8001/test for a page with one button per command. It 
 | `api/session.py` | One incident: takes commands, runs them, reports the state |
 | `api/safety.py` | Decides whether an action is allowed |
 | `api/mavlink/link.py` | Talks to the drone |
+| `api/world/scene.py` | Where the people and the truck are, and what they do |
+| `api/world/camera.py` | What the drone can see. This is all the voice agent is told |
+
+## People and distance
+
+- The drone stops 25 m from people when it arrives. Each "get closer" is 5 m, and it never plans to go nearer than 16 m, so it stays outside the 15 m limit even if it drifts a little.
+- It keeps that distance from the whole route a person walks, so nobody can walk up to it.
+- The camera sees 45 m ahead, but tells what people are doing only within 24 m. Buildings don't block its view.
 
 ## See it in 3D
 
@@ -77,6 +85,7 @@ Trigger an alarm on the test page, then press **Open 3D view**. The link works o
 | `dashboard/src/convert.ts` | Turns site positions into 3D positions |
 | `dashboard/src/site.ts` | Draws the solar farm from `shared/zones.json` |
 | `dashboard/src/drone.ts` | Draws and moves the drone |
+| `dashboard/src/actors.ts` | Draws the people and the truck |
 | `dashboard/src/main.ts` | Cameras, lights and the status panel |
 
 ## Fly without the API

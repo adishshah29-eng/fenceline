@@ -29,9 +29,9 @@ You don't need Sara's code until 14 January. The test buttons in D5 stand in for
   Done when: every message passes `stream_message.schema.json`.
 - [x] **D8. 3D site.** Fence, gate, solar panels, control room and drone, moving from the live stream. Simple shapes first.
   Done when: the drone on screen matches `/state`.
-- [ ] **D9. Cable theft scene.** Two people and a truck near the north fence. `/scene` reports only what is close enough and in view.
+- [x] **D9. Cable theft scene.** Two people and a truck near the north fence. `/scene` reports only what is close enough and in view.
   Done when: `/scene` gives different answers near and far.
-- [ ] **D10. Get closer and farther.** Stop at the minimum distance from people.
+- [x] **D10. Get closer and farther.** Stop at the minimum distance from people.
   Done when: tests prove it never goes closer than the limit.
 
 ## 14 to 16 January: join with Sara

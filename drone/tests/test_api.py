@@ -11,7 +11,9 @@ from starlette.websockets import WebSocketDisconnect
 
 from api.main import create_app
 from api.mavlink.link import DroneLink, mav
+from api.safety import distance_to_people
 from api.settings import DRONE_DIR, load_site
+from api.world.scene import CableTheft
 from tests.fakes import FakeDrone
 
 KEY = {"X-Fenceline-Key": "test-key"}
@@ -72,6 +74,21 @@ class Site:
         check(answer.json(), "command_accepted" if answer.status_code == 202 else "error")
         return answer
 
+    def scene(self):
+        answer = self.http.get(self.url + "/scene")
+        assert answer.status_code == 200
+        return check(answer.json(), "scene")["objects"]
+
+    def from_people(self):
+        position = self.state()["position"]
+        return distance_to_people(CableTheft.people, position["x"], position["y"])
+
+    def adjust(self, direction):
+        """One step, waiting until it is finished."""
+        with watch(self) as socket:
+            assert self.send("adjust_distance", {"direction": direction}).status_code == 202
+            Stream(socket).next("command_completed")
+
     def refused(self, *args, **kwargs):
         answer = self.send(*args, **kwargs)
         return answer.status_code, answer.json()["error"]["code"]
@@ -87,8 +104,9 @@ def world():
 def test_an_alarm_sends_the_drone_to_the_north_fence(world):
     world.wait_for("holding")
     state = world.state()
-    assert state["position"] == {"x": 20, "y": 65, "altitude": 25}
     assert state["zone"] == "north_fence"
+    assert state["position"]["altitude"] == 25
+    assert 24.5 < distance_to_people(CableTheft.people, state["position"]["x"], state["position"]["y"]) < 26
 
 
 def test_it_flies_to_a_zone_and_comes_home(world):
@@ -172,6 +190,77 @@ def test_low_battery_brings_it_home_and_blocks_new_trips(world):
     world.wait_for("landed")
     assert world.refused("go_to_zone", {"zone": "main_gate"}) == (409, "low_battery")
     assert world.send("hold_position").status_code == 202
+
+
+def test_the_scene_says_more_from_close_by(world):
+    assert world.scene() == []  # still at home, too far away
+    world.wait_for("holding")
+    far = world.scene()
+    assert sorted(thing["target_id"] for thing in far) == ["person_1", "person_2", "truck_1"]
+    assert {thing["activity"] for thing in far} == {"unknown"}
+    world.adjust("closer")
+    world.adjust("closer")
+    near = world.scene()
+    assert "standing by the truck" in [thing["activity"] for thing in near]
+    assert min(t["distance"] for t in near) < min(t["distance"] for t in far)
+    world.send("go_to_zone", {"zone": "main_gate"})
+    eventually(lambda: world.state()["zone"] == "main_gate")
+    assert world.scene() == []
+
+
+def test_closer_stops_at_the_limit_and_still_completes(world):
+    world.wait_for("holding")
+    for _ in range(6):
+        world.adjust("closer")
+    assert 15 <= world.from_people() < 17
+    assert all(distance_to_people(CableTheft.people, y, x) >= 15 for x, y, *_ in world.drone.targets)
+    assert world.state()["zone"] == "north_fence"
+    world.adjust("farther")
+    assert 20 < world.from_people() < 22
+    assert world.scene()  # it backs away without turning around
+
+
+def test_it_backs_away_first_when_people_are_in_the_way(world):
+    world.wait_for("holding")
+    for _ in range(3):
+        world.adjust("closer")
+    world.send("go_to_zone", {"zone": "cable_store"})
+    eventually(lambda: world.state()["zone"] == "cable_store")
+    assert all(distance_to_people(CableTheft.people, y, x) >= 15 for x, y, *_ in world.drone.targets)
+
+
+def test_farther_stops_at_the_edge_of_the_site():
+    site = copy.deepcopy(load_site())
+    site["boundary"]["y_min"] = 38
+    site["zones"] = {"north_fence": site["zones"]["north_fence"]}
+    world = Site(site)
+    world.drone.position = (45.0, 10.0, 0.0)  # not a real place to start, but it keeps this short
+    with world.http:
+        world.start().wait_for("holding")
+        with watch(world) as socket:
+            world.send("adjust_distance", {"direction": "farther"})
+            assert Stream(socket).next("warning")["data"]["code"] == "boundary_reached"
+        assert world.state()["position"]["y"] == 38
+
+
+def test_a_moving_drone_stops_before_it_goes_closer(world):
+    world.wait_for("holding")
+    world.drone.speed = 8.0
+    eventually(lambda: world.state()["speed"] == 8)
+    targets = len(world.drone.targets)
+    world.send("adjust_distance", {"direction": "closer"})
+    eventually(lambda: world.drone.mode == "BRAKE")
+    time.sleep(0.1)
+    assert len(world.drone.targets) == targets
+    world.drone.speed = 0.0
+    eventually(lambda: len(world.drone.targets) == targets + 1)
+
+
+def test_closer_needs_someone_in_view(world):
+    world.wait_for("holding")
+    world.send("go_to_zone", {"zone": "main_gate"})
+    eventually(lambda: world.state()["zone"] == "main_gate")
+    assert world.refused("adjust_distance", {"direction": "closer"}) == (404, "target_not_found")
 
 
 def test_refusals(world):
@@ -314,6 +403,13 @@ def test_the_stream_ends_with_the_session(world):
             Stream(viewer).next("session_ended")
             with pytest.raises(WebSocketDisconnect):
                 viewer.receive_json()
+
+
+def test_the_stream_shows_everyone_even_if_the_drone_cannot(world):
+    with watch(world) as socket:
+        actors = Stream(socket).next("actors")["data"]["actors"]
+    assert [a["target_id"] for a in actors] == ["person_1", "person_2", "truck_1"]
+    assert set(actors[0]) == {"target_id", "type", "x", "y", "heading", "activity"}
 
 
 def test_the_agent_can_watch_with_its_key(world):

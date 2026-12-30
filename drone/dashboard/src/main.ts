@@ -2,6 +2,7 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js'
+import { Actors } from './actors'
 import { Drone } from './drone'
 import { buildSite, zoneName } from './site'
 import { watch, type State } from './stream'
@@ -56,6 +57,7 @@ scene.add(moon)
 
 const showZone = buildSite(scene)
 const drone = new Drone(scene)
+const actors = new Actors(scene)
 // Nothing that casts a shadow ever moves, so draw the shadows once instead of on every frame.
 renderer.shadowMap.autoUpdate = false
 renderer.shadowMap.needsUpdate = true
@@ -66,18 +68,19 @@ const controls = new OrbitControls(camera, renderer.domElement)
 controls.maxPolarAngle = Math.PI * 0.48 // never under the ground
 controls.maxDistance = 400
 controls.enableDamping = true
+const UP = new THREE.Vector3(0, 1, 0)
 let following = false
+let cameraTurn = 0
 
 function useCamera(follow: boolean): void {
   following = follow
   byId('follow').setAttribute('aria-pressed', String(follow))
   byId('overview').setAttribute('aria-pressed', String(!follow))
   if (follow) {
-    // Stand on the outer side of the drone, so the site is behind it and not empty land.
-    const outward = drone.body.position.clone().setY(0)
-    if (outward.length() < 10) outward.set(0.4, 0, 1)
+    // Stand behind the drone, so we look where it looks.
+    cameraTurn = drone.facing
     controls.target.copy(drone.body.position)
-    camera.position.copy(drone.body.position).add(outward.setLength(26)).add(new THREE.Vector3(8, 11, 0))
+    camera.position.copy(drone.body.position).add(new THREE.Vector3(5, 13, 26).applyAxisAngle(UP, cameraTurn))
   } else {
     const halfWidth = Math.tan((camera.fov * Math.PI) / 360) * camera.aspect
     const away = Math.max(1, 0.58 / halfWidth) // step back on narrow screens
@@ -105,10 +108,15 @@ const clock = new THREE.Clock()
 renderer.setAnimationLoop(() => {
   const seconds = Math.min(clock.getDelta(), 0.1)
   drone.frame(seconds)
+  actors.frame(seconds)
   if (following) {
     const step = drone.body.position.clone().sub(controls.target).multiplyScalar(1 - Math.exp(-seconds * 8))
     camera.position.add(step)
     controls.target.add(step)
+    // Turn with the drone, the short way round. Dragging still works, because only the change is added.
+    const change = Math.atan2(Math.sin(drone.facing - cameraTurn), Math.cos(drone.facing - cameraTurn)) * (1 - Math.exp(-seconds * 2))
+    cameraTurn += change
+    camera.position.sub(controls.target).applyAxisAngle(UP, change).add(controls.target)
   }
   controls.update()
   renderer.render(scene, camera)
@@ -139,6 +147,7 @@ const token = link.get('token')
 if (session && token) {
   watch(session, token, (message) => {
     if (message.type === 'state') show(message.data)
+    else if (message.type === 'actors') actors.update(message.data.actors)
     else if (message.type === 'warning') notice(message.data.message)
     else if (message.type === 'session_ended') byId('mode').textContent = 'Session ended'
   }, notice)

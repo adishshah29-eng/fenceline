@@ -229,6 +229,9 @@ Both sides check these. The drone API has the final say. Values are in `zones.js
 | Closest horizontal distance to a person | 15 m |
 | Return home when battery reaches | 20 |
 
+The drone always stops at least 15 m from any person, including when it arrives at a zone.
+If people are at or near the zone, it stops before reaching the middle. It still sends `arrived`, and `zone` in `/state` is still that zone.
+
 If `adjust_distance` would go below the closest distance, the drone stops at the limit and the command still completes.
 
 ## 8. Agreement
